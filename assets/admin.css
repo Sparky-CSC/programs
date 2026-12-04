@@ -89,3 +89,31 @@ legend { padding: 0 6px; color: var(--dim); font-size: .82rem; text-transform: u
   .ev .thumb { width: 48px; height: 48px; }
   .ev .acts { grid-column: 1 / -1; justify-content: flex-start; }
 }
+
+/* sign-in gate */
+.gate { max-width: 520px; margin: 40px auto; text-align: center; padding: 28px; }
+.gate h2 { margin: 0 0 6px; }
+.gate #gsiBtn { display: flex; justify-content: center; margin: 16px 0; min-height: 44px; }
+.gate[hidden] { display: none; }
+
+/* users */
+.utable { width: 100%; border-collapse: collapse; margin-top: 10px; }
+.utable td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+.utable select { max-width: 280px; }
+
+/* sign designer */
+.dlg.xwide { width: min(1120px, 97vw); }
+.designer { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+.parts { display: grid; gap: 6px; }
+.part { display: grid; grid-template-columns: auto 150px 1fr auto auto; gap: 8px; align-items: center; }
+.part .pname { font-size: .86rem; }
+.part input[type=checkbox] { width: 18px; height: 18px; }
+.dz-preview { position: sticky; top: 0; display: grid; gap: 10px; }
+.pv-frame { width: 340px; height: 440px; overflow: hidden; border-radius: 6px; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.4); }
+.pv-frame iframe { width: 816px; height: 1056px; border: 0; transform: scale(.4167); transform-origin: 0 0; pointer-events: none; background: #fff; }
+@media (max-width: 860px) {
+  .designer { grid-template-columns: 1fr; }
+  .dz-preview { position: static; justify-items: center; }
+  .part { grid-template-columns: auto 1fr auto auto; }
+  .part > input:not([type=checkbox]), .part > .hint { grid-column: 2 / -1; }
+}

@@ -1,31 +1,19 @@
-/* Digital Program System — manager. Publishes to a GitHub Pages repo via the GitHub Contents API. */
+/* Digital Program System — manager.
+   People sign in with their @culver.edu Google account; the programs-api server checks their role
+   (admin or editor) and does the saving, so nobody needs a GitHub token. */
 (() => {
-  const { esc, safePath, safeUrl, safeColor, slugify, availability } = DPS;
+  const { esc, safeUrl, safeColor, slugify, availability } = DPS;
+  const fileUrl = DPS.fileUrl;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-
-  /* ---------------- local config ---------------- */
-  const store = {
-    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
-  };
-  const cfg = Object.assign({ owner: 'Sparky-CSC', repo: 'programs', branch: 'main', site: '', token: '' }, store.get('dps.cfg', {}));
-  const siteBase = () => {
-    let s = (cfg.site || '').trim();
-    if (!s && cfg.owner && cfg.repo) {
-      const host = cfg.owner.toLowerCase() + '.github.io';
-      s = cfg.repo.toLowerCase() === host ? `https://${host}/` : `https://${host}/${cfg.repo}/`;
-    }
-    if (!s) s = new URL('./', location.href).href;
-    return s.endsWith('/') ? s : s + '/';
-  };
+  const siteBase = () => new URL('./', location.href).href.replace(/^http:\/\/localhost:\d+\//, 'https://sparky-csc.github.io/programs/');
 
   /* ---------------- state ---------------- */
   let data = DPS.normalize({});
-  let sha = null;            // sha of data/events.json on GitHub
-  let connected = false;
+  let version = 0;
+  let me = null;             // { email, name, role }
   let dirty = false;
-  let pendingDeletes = [];   // repo paths to remove after the next publish
+  let pendingDeletes = [];   // stored file paths to remove after the next publish
   let view = 'events';
   let evFilter = 'all';
 
@@ -41,107 +29,117 @@
   function setDirty(v) {
     dirty = v;
     $('#dirtyMark').hidden = !v;
-    $('#saveBtn').disabled = !v || !connected;
+    $('#saveBtn').disabled = !v;
   }
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
   const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  /* ---------------- GitHub ---------------- */
-  async function gh(path, opts = {}) {
-    const r = await fetch(`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}${path}`, {
-      ...opts,
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        ...(cfg.token ? { Authorization: 'Bearer ' + cfg.token } : {}),
-        ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
-      },
+  /* ---------------- Google sign-in ---------------- */
+  const store = {
+    get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} },
+  };
+  let idToken = store.get('dps.idt');
+  const tokenExp = (t) => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000; } catch { return 0; } };
+  const tokenOk = () => idToken && tokenExp(idToken) > Date.now() + 60000;
+
+  let gsiInit = false;
+  function gsiReady() {
+    if (gsiInit || !(window.google && google.accounts && google.accounts.id)) return;
+    gsiInit = true;
+    google.accounts.id.initialize({
+      client_id: DPS.GOOGLE_CLIENT_ID,
+      callback: (resp) => { idToken = resp.credential; store.set('dps.idt', idToken); start(); },
+      auto_select: true,
+      cancel_on_tap_outside: false,
+      itp_support: true,
     });
-    if (r.status === 404 && opts.allow404) return null;
-    if (!r.ok) {
-      let m = '';
-      try { m = (await r.json()).message; } catch {}
-      const e = new Error(`GitHub ${r.status}${m ? ': ' + m : ''}`);
-      e.status = r.status;
-      throw e;
+    google.accounts.id.renderButton($('#gsiBtn'), { theme: 'filled_black', size: 'large', text: 'signin_with', shape: 'pill' });
+    if (tokenOk()) start(); else google.accounts.id.prompt();
+  }
+  window.DPSAdmin = { gsiReady };
+  gsiReady();
+
+  function showGate(msg, extraHtml = '') {
+    $('#app').hidden = true;
+    $('#gate').hidden = false;
+    $('#gateMsg').innerHTML = msg || 'Use your Culver-Stockton Google account (@culver.edu).';
+    $('#gateExtra').innerHTML = extraHtml;
+    ['#userPill', '#reloadBtn', '#saveBtn'].forEach((s) => ($(s).hidden = !(me && me.role)));
+    $('#signOutBtn').hidden = !me;
+  }
+
+  async function api(action, payload = {}) {
+    if (!tokenOk()) {
+      idToken = null; store.set('dps.idt', null);
+      if (window.google) google.accounts.id.prompt();
+      showGate('Your sign-in expired. Please sign in again — your unpublished changes are still here.');
+      $('#app').hidden = !me; // keep work visible underneath
+      throw new Error('Please sign in again, then try that again.');
     }
-    return r.status === 204 ? null : r.json();
-  }
-  const encPath = (p) => p.split('/').map(encodeURIComponent).join('/');
-  const b64utf8 = (s) => { const b = new TextEncoder().encode(s); let x = ''; for (let i = 0; i < b.length; i += 0x8000) x += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(x); };
-  const utf8b64 = (b) => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
-  const fileB64 = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
-
-  async function putFile(path, b64, message, prevSha) {
-    return gh(`/contents/${encPath(path)}`, {
-      method: 'PUT',
-      body: JSON.stringify({ message, content: b64, branch: cfg.branch, ...(prevSha ? { sha: prevSha } : {}) }),
+    const r = await fetch(DPS.API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + idToken },
+      body: JSON.stringify({ action, ...payload }),
     });
-  }
-  async function deleteFile(path) {
-    const meta = await gh(`/contents/${encPath(path)}?ref=${encodeURIComponent(cfg.branch)}`, { allow404: true });
-    if (!meta || !meta.sha) return;
-    await gh(`/contents/${encPath(path)}`, { method: 'DELETE', body: JSON.stringify({ message: 'Remove ' + path, sha: meta.sha, branch: cfg.branch }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { idToken = null; store.set('dps.idt', null); }
+    if (!r.ok) { const e = new Error(j.error || 'Error ' + r.status); e.status = r.status; throw e; }
+    return j;
   }
 
-  async function connect() {
-    Object.assign(cfg, {
-      owner: $('#cfgOwner').value.trim(), repo: $('#cfgRepo').value.trim(), branch: $('#cfgBranch').value.trim() || 'main',
-      site: $('#cfgSite').value.trim(), token: $('#cfgToken').value.trim(),
-    });
-    store.set('dps.cfg', cfg);
-    const msg = $('#connMsg');
-    msg.textContent = 'Connecting…';
+  async function start() {
     try {
-      const repo = await gh('');
-      if (!repo.permissions || !repo.permissions.push) throw new Error('GitHub accepted this token but it can’t publish here. Make it while signed in as ' + cfg.owner + ', with Repository access → ' + cfg.repo + ' and Contents → Read and write (you can edit the existing token at github.com/settings/personal-access-tokens).');
-      await loadFromGitHub();
-      connected = true;
-      msg.textContent = '';
-      $('#setup').open = false;
-      toast('Connected to ' + cfg.owner + '/' + cfg.repo);
+      me = await api('whoami');
     } catch (e) {
-      connected = false;
-      msg.textContent = e.status === 401 ? 'The token was rejected — check it hasn’t expired.' : e.status === 404 ? 'Repository not found, or the token can’t see it.' : e.message;
+      return showGate(esc(e.message));
     }
-    paintConn();
+    if (!me.role) {
+      showGate(
+        `Signed in as <b>${esc(me.email)}</b>, but you don’t have access yet.`,
+        me.pending
+          ? '<p class="muted">Your request is waiting for an admin to approve it.</p>'
+          : '<button class="btn primary" id="reqBtn">Request access</button>'
+      );
+      if ($('#reqBtn')) $('#reqBtn').onclick = async () => {
+        try { await api('request_access', { name: me.name }); showGate(`Request sent for <b>${esc(me.email)}</b>.`, '<p class="muted">An admin will approve it — then reload this page.</p>'); }
+        catch (e) { toast(e.message, true); }
+      };
+      return;
+    }
+    $('#gate').hidden = true;
+    $('#app').hidden = false;
+    $('#userPill').hidden = $('#signOutBtn').hidden = $('#reloadBtn').hidden = $('#saveBtn').hidden = false;
+    $('#userPill').textContent = `${me.name || me.email} · ${me.role === 'admin' ? 'Admin' : 'Editor'}`;
+    $('#usersTab').hidden = me.role !== 'admin';
+    if (!dirty) await loadData();
+    else render();
   }
 
-  async function loadFromGitHub() {
-    const f = await gh(`/contents/data/events.json?ref=${encodeURIComponent(cfg.branch)}`, { allow404: true });
-    if (f) { data = DPS.normalize(JSON.parse(utf8b64(f.content))); sha = f.sha; }
-    else { data = DPS.normalize({}); sha = null; }
+  async function loadData() {
+    const d = await api('get_data');
+    data = DPS.normalize(d.data);
+    version = d.version;
     pendingDeletes = [];
     setDirty(false);
     render();
   }
 
   async function publish() {
-    if (!connected) return toast('Connect first.', true);
     const btn = $('#saveBtn');
     btn.disabled = true; btn.textContent = 'Publishing…';
     try {
-      const body = JSON.stringify(data, null, 2) + '\n';
-      const res = await putFile('data/events.json', b64utf8(body), 'Update programs', sha);
-      sha = res.content.sha;
+      const res = await api('save_data', { data, version });
+      version = res.version;
       const dels = pendingDeletes.splice(0);
-      for (const p of dels) { try { await deleteFile(p); } catch (e) { console.warn('delete failed', p, e); } }
+      if (dels.length) api('delete_files', { paths: dels }).catch(() => {});
       setDirty(false);
-      toast('Published. Phones will see it within a few minutes.');
+      toast('Published. Phones will see it within a minute.');
     } catch (e) {
-      if (e.status === 409 || e.status === 422)
-        toast('Someone else published changes since you loaded. Reload, then make your edits again.', true);
-      else toast('Publish failed — ' + e.message, true);
+      toast('Publish failed — ' + e.message, true);
       setDirty(true);
     } finally { btn.textContent = 'Publish changes'; btn.disabled = !dirty; }
-  }
-
-  function paintConn() {
-    const p = $('#connPill');
-    p.textContent = connected ? 'Connected' : cfg.token ? 'Not connected' : 'Read-only';
-    p.className = 'pill ' + (connected ? 'ok' : 'warn');
-    $('#repoLabel').textContent = connected ? `· ${cfg.owner}/${cfg.repo}` : '';
-    $('#saveBtn').disabled = !dirty || !connected;
   }
 
   /* ---------------- uploads ---------------- */
@@ -150,13 +148,18 @@
   const stamp = () => new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
 
   async function uploadBlob(evId, blob, name, onStatus) {
-    if (!connected) throw new Error('Connect to GitHub before uploading.');
     if (blob.size > MAX_MB * 1024 * 1024) throw new Error(`${name} is ${(blob.size / 1048576).toFixed(1)} MB. Keep files under ${MAX_MB} MB (export the PDF at a smaller size).`);
     const path = `files/${evId}/${stamp()}-${cleanName(name)}`;
     onStatus && onStatus(`Uploading ${name}…`);
-    await putFile(path, await fileB64(blob), 'Upload ' + name);
+    const { signedUrl } = await api('upload_url', { path });
+    const fd = new FormData();
+    fd.append('cacheControl', '3600');
+    fd.append('', blob, cleanName(name));
+    const r = await fetch(signedUrl, { method: 'PUT', body: fd, headers: { 'x-upsert': 'true' } });
+    if (!r.ok) throw new Error(`Upload of ${name} failed (${r.status}).`);
     return path;
   }
+  const deleteFiles = (paths) => (paths.length ? api('delete_files', { paths }).catch(() => {}) : Promise.resolve());
 
   // Word → web page, in the browser (mammoth.js). Original .docx is kept for download.
   let mammothP;
@@ -200,7 +203,19 @@
     throw new Error(`${file.name}: unsupported file type. Use PDF, Word (.docx), an image, or a text file.`);
   }
 
-  /* ---------------- rendering ---------------- */
+  /* ---------------- dates ---------------- */
+  const fmtShort = (d) => d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const pad = (n) => String(n).padStart(2, '0');
+  const toLocalInput = (s, endOfDay) => {
+    const d = DPS.parseDay(s, endOfDay);
+    return d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
+  };
+  const fromLocalInput = (v) => (v ? new Date(v).toISOString() : '');
+  function windowText(ev) {
+    const f = DPS.parseDay(ev.showFrom), u = DPS.parseDay(ev.showUntil, true);
+    if (!f && !u) return 'No time limit';
+    return (f ? fmtShort(f) : 'now') + ' → ' + (u ? fmtShort(u) : 'no end');
+  }
   function statusOf(ev) {
     const a = availability(ev);
     if (a.live) return ['live', 'Live now'];
@@ -208,27 +223,16 @@
     if (a.reason === 'closed') return ['closed', ev.status === 'archived' ? 'Archived' : 'Expired'];
     return ['draft', 'Draft'];
   }
-  const fmtShort = (d) => d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  // <input type="datetime-local"> works in the browser's local time; we store an exact instant (ISO).
-  const pad = (n) => String(n).padStart(2, '0');
-  const toLocalInput = (s, endOfDay) => {
-    const d = DPS.parseDay(s, endOfDay);
-    return d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
-  };
-  const fromLocalInput = (v) => (v ? new Date(v).toISOString() : '');
   const codesOf = (ev) => data.tags.filter((t) => (t.events || []).includes(ev.id));
-  function windowText(ev) {
-    const f = DPS.parseDay(ev.showFrom), u = DPS.parseDay(ev.showUntil, true);
-    if (!f && !u) return 'No time limit';
-    return (f ? fmtShort(f) : 'now') + ' → ' + (u ? fmtShort(u) : 'no end');
-  }
   const eventUrl = (ev) => siteBase() + '?e=' + encodeURIComponent(ev.slug);
   const stationUrl = (t) => siteBase() + '?t=' + encodeURIComponent(t.id);
 
+  /* ---------------- rendering ---------------- */
   function render() {
     $$('.tabs .tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === view)));
     if (view === 'events') renderEvents();
     else if (view === 'stations') renderStations();
+    else if (view === 'users') renderUsers();
     else renderSettings();
   }
 
@@ -241,45 +245,45 @@
     const chip = (k, l) => `<button class="chip" data-f="${k}" aria-pressed="${evFilter === k}">${l} (${counts[k]})</button>`;
     $('#view').innerHTML = `
       <div class="toolbar">
-        <div class="filters">${chip('all', 'All')}${chip('live', 'Live')}${chip('sched', 'Scheduled')}${chip('draft', 'Drafts')}${chip('closed', 'Closed')}</div>
+        <div class="filters">${chip('all', 'All')}${chip('live', 'Live')}${chip('sched', 'Scheduled')}${chip('draft', 'Drafts')}${chip('closed', 'Expired')}</div>
         <div class="row"><a class="btn" href="${esc(siteBase())}" target="_blank" rel="noopener">View public page ↗</a>
         <button class="btn primary" id="newEv">＋ New event</button></div>
       </div>
       ${evs.length ? `<div class="ev-list">${evs.map((ev) => {
         const [cls, label] = statusOf(ev);
-        const cover = safePath(ev.cover);
+        const cover = fileUrl(ev.cover);
         const docs = (ev.docs || []).map((d) => esc(d.label)).join(', ');
         return `<div class="ev" style="--ev:${safeColor(ev.accent, safeColor(data.settings.accent))}">
           <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : '🎭'}</div>
           <div><h3>${esc(ev.title)} <span class="badge ${cls}">${esc(label)}</span></h3>
-            <div class="sub">${esc([ev.dates, ev.venue].filter(Boolean).join(' · ') || '—')}</div>
+            <div class="sub">${esc([DPS.deptFor(data, ev), ev.dates, ev.venue].filter(Boolean).join(' · ') || '—')}</div>
             <div class="sub">${docs ? '📄 ' + docs : '<span class="warn-text">No documents yet</span>'}</div>
             <div class="sub">🕑 ${esc(windowText(ev))}${codesOf(ev).length ? ' · 🔁 ' + codesOf(ev).map((t) => esc(t.name)).join(', ') : ''}</div></div>
           <div class="acts">
             <button class="btn sm" data-act="edit" data-id="${esc(ev.id)}">Edit</button>
-            <button class="btn sm" data-act="qr" data-id="${esc(ev.id)}">QR / NFC</button>
+            <button class="btn sm" data-act="qr" data-id="${esc(ev.id)}">Sign / QR / NFC</button>
             <a class="btn sm" href="${esc(eventUrl(ev))}&preview=1" target="_blank" rel="noopener">Preview</a>
-            <button class="btn sm" data-act="dup" data-id="${esc(ev.id)}" title="Copy details (not files) into a new event">Duplicate</button>
+            <button class="btn sm" data-act="dup" data-id="${esc(ev.id)}" title="Copy details and codes (not files) into a new event">Duplicate</button>
             <button class="btn sm danger" data-act="del" data-id="${esc(ev.id)}">Delete</button>
           </div></div>`;
       }).join('')}</div>`
-      : `<div class="empty-box">${data.events.length ? 'No events match this filter.' : 'No events yet. Create one, upload its program, then print its QR code.'}</div>`}`;
+      : `<div class="empty-box">${data.events.length ? 'No events match this filter.' : 'No events yet. Create one and upload its program.'}</div>`}`;
     $$('#view .chip').forEach((c) => (c.onclick = () => { evFilter = c.dataset.f; renderEvents(); }));
     $('#newEv').onclick = () => openEditor(null);
     $$('#view [data-act]').forEach((b) => (b.onclick = () => {
       const ev = data.events.find((e) => e.id === b.dataset.id);
       if (!ev) return;
       if (b.dataset.act === 'edit') openEditor(ev);
-      if (b.dataset.act === 'qr') openQr(ev.title, eventUrl(ev), ev.title, [ev.dates, ev.venue].filter(Boolean).join(' · '));
+      if (b.dataset.act === 'qr') openQr('event', ev);
       if (b.dataset.act === 'dup') {
         const copy = JSON.parse(JSON.stringify(ev));
         Object.assign(copy, { id: uid('e'), title: ev.title + ' (copy)', slug: uniqueSlug(slugify(ev.title + '-copy')), status: 'draft', docs: [], cover: '', oldSlugs: [] });
         data.events.push(copy);
-        codesOf(ev).forEach((t) => t.events.push(copy.id)); // the copy goes on the same reusable codes
+        codesOf(ev).forEach((t) => t.events.push(copy.id));
         setDirty(true); openEditor(copy);
       }
       if (b.dataset.act === 'del') {
-        if (!confirm(`Delete “${ev.title}” and its uploaded files?\n\nIts QR codes will show “not found” plus the other current events. This happens when you publish.`)) return;
+        if (!confirm(`Delete “${ev.title}” and its uploaded files?\n\nThis happens when you publish.`)) return;
         pendingDeletes.push(...filesOf(ev));
         data.events = data.events.filter((e) => e !== ev);
         data.tags.forEach((t) => (t.events = (t.events || []).filter((id) => id !== ev.id)));
@@ -288,7 +292,7 @@
     }));
   }
 
-  const filesOf = (ev) => [ev.cover, ...(ev.docs || []).flatMap((d) => [d.path, d.original, ...(d.pages || [])])].map(safePath).filter(Boolean);
+  const filesOf = (ev) => [ev.cover, ...(ev.docs || []).flatMap((d) => [d.path, d.original, ...(d.pages || [])])].map(DPS.safePath).filter(Boolean);
   function uniqueSlug(base, selfId) {
     base = base || 'event';
     let s = base, n = 2;
@@ -298,7 +302,7 @@
   }
 
   /* ---------------- event editor ---------------- */
-  let ed = null; // { orig, ev, isNew, uploaded: [] }
+  let ed = null;
   const DOC_ICON = { pdf: '📕', word: '📘', images: '🖼️', link: '🔗', text: '📝' };
 
   function openEditor(ev) {
@@ -306,7 +310,7 @@
     const start = new Date(); start.setMinutes(0, 0, 0);
     const end = new Date(start.getTime() + 14 * 864e5); end.setHours(23, 59, 0, 0);
     const base = ev ? JSON.parse(JSON.stringify(ev)) : {
-      id: uid('e'), title: '', slug: '', subtitle: '', kicker: '', dates: '', venue: '',
+      id: uid('e'), title: '', slug: '', subtitle: '', kicker: '', dept: '', dates: '', venue: '',
       showFrom: start.toISOString(), showUntil: end.toISOString(), status: 'draft',
       accent: safeColor(data.settings.accent), cover: '', docs: [], oldSlugs: [],
     };
@@ -320,24 +324,27 @@
   function paintEditor() {
     const e = ed.ev;
     const labels = DPS.DOC_LABELS.map((l) => `<option value="${esc(l)}">`).join('');
+    const depts = [...new Set([data.settings.orgName, ...data.tags.map((t) => t.dept), ...data.events.map((x) => x.dept)].filter(Boolean))];
     $('#edBody').innerHTML = `
       <fieldset><legend>Event</legend>
         <div class="grid2">
           <label class="span2">Title *<input id="fTitle" value="${esc(e.title)}" placeholder="Seven Brides for Seven Brothers"></label>
-          <label>Subtitle<input id="fSubtitle" value="${esc(e.subtitle)}" placeholder="A musical in two acts"></label>
+          <label>Department<input id="fDept" value="${esc(e.dept || '')}" list="deptList" placeholder="${esc(DPS.deptFor(data, { ...e, dept: '' }) || 'Culver-Stockton College Music')}"><datalist id="deptList">${depts.map((d) => `<option value="${esc(d)}">`).join('')}</datalist></label>
           <label>Small heading above title<input id="fKicker" value="${esc(e.kicker)}" placeholder="C-SC Theatre presents"></label>
+          <label>Subtitle<input id="fSubtitle" value="${esc(e.subtitle)}" placeholder="A musical in two acts"></label>
           <label>Dates (as shown)<input id="fDates" value="${esc(e.dates)}" placeholder="Feb 19–22, 2027"></label>
-          <label>Venue<input id="fVenue" value="${esc(e.venue)}" placeholder="Robert W. Brown Performing Arts Center"></label>
+          <label class="span2">Venue<input id="fVenue" value="${esc(e.venue)}" placeholder="Robert W. Brown Performing Arts Center"></label>
           <label class="span2">Web address name
             <input id="fSlug" value="${esc(e.slug)}" placeholder="seven-brides">
             <span class="hint" id="slugHint"></span></label>
         </div>
+        <p class="hint">Department appears at the top of the program page and on signs. Leave it blank to use the department of the event's QR code.</p>
       </fieldset>
       <fieldset><legend>When patrons can see it</legend>
         <div class="grid2">
           <label>Status<select id="fStatus">
             <option value="draft">Draft — hidden</option>
-            <option value="live">Live — visible between the dates</option>
+            <option value="live">Live — visible between the times below</option>
             <option value="archived">Archived — closed</option></select></label>
           <label>Accent color<input id="fAccent" type="color" value="${esc(safeColor(e.accent))}"></label>
           <label>Program opens<input id="fFrom" type="datetime-local" value="${esc(toLocalInput(e.showFrom))}"></label>
@@ -347,10 +354,10 @@
           <button class="btn sm" data-exp="2">2 hrs after it opens</button>
           <button class="btn sm" data-exp="eod">end of that day</button>
           <button class="btn sm" data-exp="clear">never</button></div>
-        <p class="hint">Times are Central (this computer's clock). Leave “opens” blank to show it right away. Patrons who scan after it expires see the next program on the same code instead.</p>
+        <p class="hint">Times are Central (this computer's clock). Leave “opens” blank to show it right away. After it expires, the same QR code shows the next program instead.</p>
       </fieldset>
       <fieldset><legend>Reusable QR codes &amp; NFC tags</legend>
-        <p class="hint" style="margin:0 0 8px">Tick the printed codes this program should appear on. While it's live, scanning that code opens it.</p>
+        <p class="hint" style="margin:0 0 8px">Tick the printed codes this program should appear on. While it's live, scanning or tapping that code opens it.</p>
         <div class="st-evs" id="codeList"></div>
         <div class="row" style="margin-top:8px"><input id="newCodeName" placeholder="New code, e.g. Dance Recitals" style="max-width:260px"><button class="btn sm" id="addCode">＋ Add code</button></div>
       </fieldset>
@@ -366,7 +373,7 @@
           <button class="btn" id="addLink">＋ Link</button>
           <input type="file" id="filePick" hidden multiple accept=".pdf,.docx,.doc,.rtf,.odt,.pages,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.gif,.txt,.md,application/pdf,image/*,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
         </div>
-        <p class="hint">PDF (best for designed programs), Word .docx, JPG/PNG/WebP images, or .txt. Each file becomes its own tab — e.g. Program, Playbill, Schedule. Several images picked together become one multi-page document.</p>
+        <p class="hint">PDF (best for designed programs), Word .docx, JPG/PNG/WebP images, or .txt. Each file becomes its own tab — e.g. Program, Playbill, Schedule.</p>
         <div id="upStatus" class="hint"></div>
       </fieldset>
       <fieldset><legend>Cover image (optional)</legend>
@@ -378,7 +385,7 @@
     const bind = (id, key, fn) => $(id).addEventListener('input', () => { e[key] = $(id).value; fn && fn(); });
     bind('#fTitle', 'title', () => { if (!ed.slugTouched) { e.slug = slugify(e.title); $('#fSlug').value = e.slug; } slugHint(); });
     bind('#fSubtitle', 'subtitle'); bind('#fKicker', 'kicker'); bind('#fDates', 'dates'); bind('#fVenue', 'venue');
-    bind('#fAccent', 'accent');
+    bind('#fAccent', 'accent'); bind('#fDept', 'dept');
     $('#fFrom').addEventListener('input', () => (e.showFrom = fromLocalInput($('#fFrom').value)));
     $('#fUntil').addEventListener('input', () => (e.showUntil = fromLocalInput($('#fUntil').value)));
     $$('[data-exp]').forEach((b) => (b.onclick = () => {
@@ -388,22 +395,22 @@
       else { const d = new Date(f); d.setHours(23, 59, 0, 0); e.showUntil = d.toISOString(); }
       $('#fUntil').value = toLocalInput(e.showUntil, true);
     }));
-    paintCodes();
-    $('#addCode').onclick = () => {
-      const name = $('#newCodeName').value.trim();
-      if (!name) return;
-      const id = uniqueCodeId(name);
-      ed.newCodes.push({ id, name, events: [] });
-      ed.codes.add(id);
-      $('#newCodeName').value = '';
-      paintCodes();
-    };
     $('#fStatus').onchange = () => (e.status = $('#fStatus').value);
     $('#fSlug').addEventListener('input', () => { ed.slugTouched = true; e.slug = slugify($('#fSlug').value); slugHint(); });
     $('#fSlug').addEventListener('change', () => ($('#fSlug').value = e.slug));
     slugHint();
+    paintCodes();
     paintDocs();
     paintCover();
+    $('#addCode').onclick = () => {
+      const name = $('#newCodeName').value.trim();
+      if (!name) return;
+      const id = uniqueCodeId(name);
+      ed.newCodes.push({ id, name, dept: e.dept || '', events: [] });
+      ed.codes.add(id);
+      $('#newCodeName').value = '';
+      paintCodes();
+    };
 
     $('#addFile').onclick = () => $('#filePick').click();
     $('#filePick').onchange = async () => {
@@ -460,9 +467,9 @@
     const clash = e.slug && data.events.some((x) => x.id !== e.id && (x.slug === e.slug || (x.oldSlugs || []).includes(e.slug)));
     const url = siteBase() + '?e=' + (e.slug || '…');
     h.innerHTML = clash ? `<span class="warn-text">Another event already uses “${esc(e.slug)}”.</span>`
-      : (ed.orig && ed.orig.slug && ed.orig.slug !== e.slug ? `<span class="warn-text">Changing this changes the link. Old QR codes will keep working (they're redirected).</span><br>` : '') + esc(url);
+      : (ed.orig && ed.orig.slug && ed.orig.slug !== e.slug ? `<span class="warn-text">Changing this changes the event's own link. Old links keep working.</span><br>` : '') + esc(url);
   }
-  function paintCover() { const p = safePath(ed.ev.cover); $('#coverPrev').style.backgroundImage = p ? `url('${p}')` : ''; $('#coverRm').hidden = !p; }
+  function paintCover() { const p = fileUrl(ed.ev.cover); $('#coverPrev').style.backgroundImage = p ? `url('${p}')` : ''; $('#coverRm').hidden = !p; }
 
   function paintDocs() {
     const e = ed.ev, list = $('#docList');
@@ -491,6 +498,7 @@
     const e = ed.ev;
     if (save) {
       e.title = e.title.trim();
+      e.dept = (e.dept || '').trim();
       if (!e.title) { $('#edMsg').textContent = 'Give the event a title.'; return; }
       e.slug = slugify(e.slug || e.title) || 'event';
       if (data.events.some((x) => x.id !== e.id && (x.slug === e.slug || (x.oldSlugs || []).includes(e.slug)))) { $('#edMsg').textContent = 'That web address name is taken.'; return; }
@@ -502,12 +510,9 @@
       e.docs.forEach((d) => (d.label = (d.label || '').trim() || 'Document'));
       if (ed.orig && ed.orig.slug && ed.orig.slug !== e.slug) e.oldSlugs = [...new Set([...(e.oldSlugs || []), ed.orig.slug])].filter((s) => s !== e.slug);
       if (e.status === 'live' && !e.docs.length && !confirm('This event is Live but has no documents. Save anyway?')) return;
-      // files no longer referenced → delete on publish
       if (ed.orig) { const keep = new Set(filesOf(e)); pendingDeletes.push(...filesOf(ed.orig).filter((p) => !keep.has(p))); }
-      const unused = ed.uploaded.filter((p) => !new Set(filesOf(e)).has(p));
-      pendingDeletes.push(...unused);
+      pendingDeletes.push(...ed.uploaded.filter((p) => !new Set(filesOf(e)).has(p)));
       if (ed.orig) Object.assign(ed.orig, e); else data.events.push(e);
-      // reusable-code membership
       data.tags.push(...ed.newCodes);
       data.tags.forEach((t) => {
         t.events = (t.events || []).filter((id) => id !== e.id);
@@ -515,9 +520,7 @@
       });
       setDirty(true);
     } else if (ed.uploaded.length) {
-      // discard files uploaded during a cancelled edit
-      const toss = ed.uploaded.slice();
-      Promise.all(toss.map((p) => deleteFile(p).catch(() => {})));
+      deleteFiles(ed.uploaded.slice()); // discard files uploaded during a cancelled edit
     }
     ed = null;
     $('#editor').close();
@@ -528,7 +531,7 @@
   $('#editor').addEventListener('cancel', (ev) => { ev.preventDefault(); closeEditor(false); });
   $('#editor .x').onclick = (ev) => { ev.preventDefault(); closeEditor(false); };
 
-  /* ---------------- stations (venue QR/NFC that point to whatever you assign) ---------------- */
+  /* ---------------- reusable codes ---------------- */
   function renderStations() {
     const live = (id) => { const ev = data.events.find((e) => e.id === id); return ev && availability(ev).live; };
     const nowText = (t) => {
@@ -538,34 +541,79 @@
       return u.length ? `Nothing live · next: <b>${esc(u[0].title)}</b> at ${esc(fmtShort(availability(u[0]).from))}` : 'Nothing live or scheduled';
     };
     $('#view').innerHTML = `
-      <div class="toolbar"><p class="muted" style="margin:0;max-width:640px">Print a <b>reusable code</b> once — e.g. one for all <b>Theatre Performances</b>, one for all <b>Music Concerts</b> — and keep using it. Each program is attached to a code (tick it in the event editor) and has an open and expiration time, so the same code always opens whatever is current. If two overlap, patrons get a short menu.</p>
+      <div class="toolbar"><p class="muted" style="margin:0;max-width:640px">Print a <b>reusable code</b> once — one for all <b>Theatre Performances</b>, one for all <b>Music Concerts</b> — and keep using it. Each program is ticked onto a code and has an open and expiration time, so the same sign always opens whatever is current.</p>
         <button class="btn primary" id="newSt">＋ New code</button></div>
       ${data.tags.length ? `<div class="st-list">${data.tags.map((t, i) => `
         <div class="st"><div class="st-head">
-          <div class="row" style="flex:1"><input data-tn="${i}" value="${esc(t.name)}" aria-label="Code name" style="max-width:280px">
-            <span class="muted" style="font-size:.8rem">${esc(stationUrl(t))}</span></div>
-          <div class="row"><button class="btn sm" data-tq="${i}">QR / NFC</button><a class="btn sm" href="${esc(stationUrl(t))}" target="_blank" rel="noopener">Open ↗</a>
+          <div class="grid2" style="flex:1;margin:0">
+            <label>Name<input data-tn="${i}" value="${esc(t.name)}"></label>
+            <label>Department<input data-td2="${i}" value="${esc(t.dept || '')}" placeholder="${esc(data.settings.orgName)}"></label>
+          </div>
+          <div class="row"><button class="btn sm primary" data-tq="${i}">Sign / QR / NFC</button><a class="btn sm" href="${esc(stationUrl(t))}" target="_blank" rel="noopener">Open ↗</a>
           <button class="btn sm danger" data-td="${i}">Delete</button></div></div>
-          <p class="hint" style="margin:0 0 8px">${nowText(t)}</p>
+          <p class="hint" style="margin:0 0 8px">${esc(stationUrl(t))} · ${nowText(t)}</p>
           <div class="st-evs">${data.events.length ? data.events.map((ev) => `<label><input type="checkbox" data-te="${i}" value="${esc(ev.id)}" ${(t.events || []).includes(ev.id) ? 'checked' : ''}> ${esc(ev.title)} ${live(ev.id) ? '<span class="badge live">live</span>' : ''}</label>`).join('') : '<span class="muted">Create events first.</span>'}</div>
-        </div>`).join('')}</div>` : `<div class="empty-box">No reusable codes yet. Make one for each kind of event — Theatre Performances, Music Concerts, Dance — or one for a place like the Lobby.</div>`}`;
+        </div>`).join('')}</div>` : `<div class="empty-box">No reusable codes yet. Make one for each kind of event — Theatre Performances, Music Concerts, Dance.</div>`}`;
     $('#newSt').onclick = () => {
       const name = prompt('Name for this reusable code (e.g. Theatre Performances, Music Concerts, Lobby):', '');
       if (!name || !name.trim()) return;
-      data.tags.push({ id: uniqueCodeId(name), name: name.trim(), events: [] });
+      data.tags.push({ id: uniqueCodeId(name), name: name.trim(), dept: '', events: [] });
       setDirty(true); renderStations();
     };
     $$('[data-tn]').forEach((inp) => inp.addEventListener('input', () => { data.tags[+inp.dataset.tn].name = inp.value; setDirty(true); }));
+    $$('[data-td2]').forEach((inp) => inp.addEventListener('input', () => { data.tags[+inp.dataset.td2].dept = inp.value; setDirty(true); }));
     $$('[data-te]').forEach((cb) => (cb.onchange = () => {
       const t = data.tags[+cb.dataset.te];
       t.events = $$(`[data-te="${cb.dataset.te}"]:checked`).map((c) => c.value);
       setDirty(true);
     }));
-    $$('[data-tq]').forEach((b) => (b.onclick = () => { const t = data.tags[+b.dataset.tq]; openQr(t.name, stationUrl(t), t.name, 'Digital programs'); }));
+    $$('[data-tq]').forEach((b) => (b.onclick = () => openQr('tag', data.tags[+b.dataset.tq])));
     $$('[data-td]').forEach((b) => (b.onclick = () => {
       const t = data.tags[+b.dataset.td];
-      if (confirm(`Delete the code “${t.name}”? Copies already printed will show the list of current events instead.`)) { data.tags.splice(+b.dataset.td, 1); setDirty(true); renderStations(); }
+      if (confirm(`Delete the code “${t.name}”? Signs already printed will show the list of current events instead.`)) { data.tags.splice(+b.dataset.td, 1); setDirty(true); renderStations(); }
     }));
+  }
+
+  /* ---------------- users (admins only) ---------------- */
+  async function renderUsers() {
+    if (me.role !== 'admin') { view = 'events'; return render(); }
+    $('#view').innerHTML = '<div class="loading">Loading users…</div>';
+    let u;
+    try { u = await api('users_list'); } catch (e) { $('#view').innerHTML = `<div class="empty-box">${esc(e.message)}</div>`; return; }
+    if (view !== 'users') return;
+    const roleSel = (email, role, self) => `<select data-role="${esc(email)}" ${self ? 'disabled title="You can’t change your own role"' : ''}>
+      <option value="editor" ${role === 'editor' ? 'selected' : ''}>Editor — events, uploads, signs</option>
+      <option value="admin" ${role === 'admin' ? 'selected' : ''}>Admin — everything + users</option></select>`;
+    $('#view').innerHTML = `
+      ${u.requests.length ? `<div class="panel"><strong>Waiting for approval</strong>
+        <table class="utable">${u.requests.map((r) => `<tr><td><b>${esc(r.name || '—')}</b><div class="hint">${esc(r.email)}</div></td>
+          <td class="row" style="justify-content:flex-end">
+            <button class="btn sm primary" data-approve="${esc(r.email)}" data-name="${esc(r.name || '')}">Approve as editor</button>
+            <button class="btn sm danger" data-deny="${esc(r.email)}">Deny</button></td></tr>`).join('')}</table></div>` : ''}
+      <div class="panel"><strong>Add a person</strong>
+        <div class="row" style="margin-top:10px">
+          <input id="uEmail" type="email" placeholder="name@culver.edu" style="max-width:260px">
+          <input id="uName" placeholder="Name" style="max-width:200px">
+          <select id="uRole" style="max-width:220px"><option value="editor">Editor</option><option value="admin">Admin</option></select>
+          <button class="btn primary" id="uAdd">Add</button>
+        </div>
+        <p class="hint">Only @culver.edu Google accounts can sign in. Editors can create and change events, upload programs and print signs. Admins can also manage this list. People who sign in without access can press “Request access” — they'll show up above.</p>
+      </div>
+      <div class="panel"><strong>People with access (${u.users.length})</strong>
+        <table class="utable">${u.users.map((x) => `<tr>
+          <td><b>${esc(x.name || '—')}</b><div class="hint">${esc(x.email)}</div></td>
+          <td>${roleSel(x.email, x.role, x.email === me.email)}</td>
+          <td style="text-align:right">${x.email === me.email ? '<span class="hint">you</span>' : `<button class="btn sm danger" data-remove="${esc(x.email)}">Remove</button>`}</td></tr>`).join('')}</table>
+      </div>`;
+    const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); renderUsers(); } catch (e) { toast(e.message, true); } };
+    $('#uAdd').onclick = () => act(() => api('users_save', { email: $('#uEmail').value, name: $('#uName').value, role: $('#uRole').value }), 'Added. They can sign in now.');
+    $$('[data-role]').forEach((s) => (s.onchange = () => {
+      const x = u.users.find((y) => y.email === s.dataset.role);
+      act(() => api('users_save', { email: x.email, name: x.name, role: s.value }), 'Role updated.');
+    }));
+    $$('[data-remove]').forEach((b) => (b.onclick = () => confirm(`Remove ${b.dataset.remove}?`) && act(() => api('users_remove', { email: b.dataset.remove }), 'Removed.')));
+    $$('[data-approve]').forEach((b) => (b.onclick = () => act(() => api('users_save', { email: b.dataset.approve, name: b.dataset.name, role: 'editor' }), 'Approved.')));
+    $$('[data-deny]').forEach((b) => (b.onclick = () => act(() => api('request_deny', { email: b.dataset.deny }), 'Request removed.')));
   }
 
   /* ---------------- settings ---------------- */
@@ -573,29 +621,25 @@
     const s = data.settings;
     $('#view').innerHTML = `
       <div class="panel"><div class="grid2">
-        <label>Organization name<input id="sOrg" value="${esc(s.orgName)}"></label>
+        <label>Organization name (default department)<input id="sOrg" value="${esc(s.orgName)}"></label>
         <label>Small heading<input id="sTag" value="${esc(s.tagline)}"></label>
         <label>Footer text<input id="sFoot" value="${esc(s.footer)}" placeholder="Please silence your phone during the performance."></label>
         <label>Default accent color<input id="sAcc" type="color" value="${esc(safeColor(s.accent))}"></label>
       </div></div>
       <div class="panel"><strong>Backup</strong><p class="hint">Everything except the uploaded files lives in one small file. Download a copy now and then.</p>
         <div class="row"><button class="btn" id="dlJson">Download events.json</button>
-        <label class="btn" style="flex-direction:row">Restore from file<input type="file" id="upJson" accept=".json,application/json" hidden></label></div></div>`;
+        ${me.role === 'admin' ? `<label class="btn" style="flex-direction:row">Restore from file<input type="file" id="upJson" accept=".json,application/json" hidden></label>` : ''}</div></div>`;
     const bind = (id, k) => $(id).addEventListener('input', () => { s[k] = $(id).value; setDirty(true); });
     bind('#sOrg', 'orgName'); bind('#sTag', 'tagline'); bind('#sFoot', 'footer'); bind('#sAcc', 'accent');
-    $('#dlJson').onclick = () => {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-      a.download = 'events-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
-    };
-    $('#upJson').onchange = async () => {
+    $('#dlJson').onclick = () => download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'events-' + new Date().toISOString().slice(0, 10) + '.json');
+    if ($('#upJson')) $('#upJson').onchange = async () => {
       const f = $('#upJson').files[0]; if (!f) return;
       try { const d = DPS.normalize(JSON.parse(await f.text())); if (!confirm(`Replace current data with ${d.events.length} event(s) from the file?`)) return; data = d; setDirty(true); render(); }
       catch { toast('That file isn’t a valid backup.', true); }
     };
   }
 
-  /* ---------------- QR + NFC + printing ---------------- */
+  /* ---------------- QR + sign designer + NFC ---------------- */
   function qrSvg(text, px = 240) {
     const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
     const n = qr.getModuleCount(), q = 4, size = n + q * 2;
@@ -603,60 +647,181 @@
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + q} ${r + q}h1v1h-1z`;
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${px}" height="${px}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
   }
+  const TAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2" stroke-linecap="round"><path d="M6 8.5a5 5 0 0 1 0 7"/><path d="M9.5 6a9 9 0 0 1 0 12"/><path d="M13 3.5a13 13 0 0 1 0 17"/></svg>';
+  const PARTS = { dept: 'Department', title: 'Title', sub: 'Subtitle', qr: 'QR code', call: 'Instruction line', tap: 'NFC “tap here” target', url: 'Web address' };
 
-  function openQr(title, url, cardTitle, cardSub) {
-    $('#qrTitle').textContent = 'QR & NFC — ' + title;
+  function defaultDesign(kind, obj) {
+    return {
+      layout: 'sign', copies: 1, align: 'center', valign: 'center', qrSize: 'large', font: 'serif',
+      order: ['dept', 'title', 'sub', 'qr', 'call', 'tap', 'url'],
+      show: { dept: true, title: true, sub: true, qr: true, call: true, tap: true, url: false },
+      text: {
+        dept: '', // blank = follow the code/event department
+        title: '', // blank = follow the name/title
+        sub: kind === 'tag' ? 'Digital programs' : [obj.dates, obj.venue].filter(Boolean).join(' · '),
+        call: 'Scan or tap for the digital program',
+        tap: 'Tap your phone here',
+      },
+    };
+  }
+  function designFor(kind, obj) {
+    const d = defaultDesign(kind, obj), s = obj.design || {};
+    return { ...d, ...s, show: { ...d.show, ...(s.show || {}) }, text: { ...d.text, ...(s.text || {}) }, order: Array.isArray(s.order) && s.order.length === d.order.length ? s.order.slice() : d.order };
+  }
+  const deptOf = (kind, obj) => (kind === 'tag' ? obj.dept || data.settings.orgName : DPS.deptFor(data, obj));
+
+  /** Full printable page for a design. */
+  function signHtml(dz, ctx, forPrint) {
+    const L = dz.layout;
+    const per = { tent: 2, sign: 1, half: 2, cards: 4, stickers: 12 }[L];
+    const textOf = (k) => (k === 'dept' ? dz.text.dept || ctx.dept : k === 'title' ? dz.text.title || ctx.title : dz.text[k] || '');
+    const big = L === 'sign', mid = L === 'tent' || L === 'half';
+    const scale = { small: 0.7, medium: 0.85, large: 1 }[dz.qrSize] || 1;
+    const qrIn = (big ? 4.6 : mid ? 2.6 : L === 'cards' ? 2.2 : 1.5) * scale;
+    const sz = (b, m, s) => (big ? b : mid ? m : s);
+    const part = (k) => {
+      if (!dz.show[k]) return '';
+      if (k === 'qr') return `<div class="q" style="width:${qrIn}in">${qrSvg(ctx.url, 600)}</div>`;
+      const t = textOf(k);
+      if (!t && k !== 'tap') return '';
+      if (k === 'tap') return `<div class="nfc"><span class="tap">${TAP_ICON}</span>${t ? `<span>${esc(t)}</span>` : ''}</div>`;
+      return `<div class="${k}">${esc(t)}</div>`;
+    };
+    const cell = (flip) => `<div class="c${flip ? ' flip' : ''}">${dz.order.map(part).join('')}</div>`;
+    const cells = L === 'tent'
+      ? `<div class="tent">${cell(true)}${cell(false)}</div><div class="tent">${cell(true)}${cell(false)}</div>`
+      : Array.from({ length: per }, () => cell(false)).join('');
+    const grid = { sign: '1fr / 1fr', half: '1fr 1fr / 1fr', cards: '1fr 1fr / 1fr 1fr', stickers: 'repeat(4,1fr) / repeat(3,1fr)', tent: '1fr 1fr / 1fr' }[L];
+    const ai = { left: 'flex-start', center: 'center', right: 'flex-end' }[dz.align];
+    const jc = { top: 'flex-start', center: 'center', bottom: 'flex-end', spread: 'space-evenly' }[dz.valign];
+    const font = dz.font === 'sans' ? "system-ui, 'Segoe UI', Roboto, sans-serif" : "Georgia, 'Palatino Linotype', serif";
+    const css = `
+      @page { size: letter; margin: 0; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; background: #fff; }
+      body { font-family: ${font}; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .sheet { display: grid; grid-template: ${grid}; width: 8.5in; height: 11in; padding: .45in; gap: ${L === 'sign' ? 0 : '.1in'}; break-after: page; overflow: hidden; }
+      .sheet:last-child { break-after: auto; }
+      .c { display: flex; flex-direction: column; align-items: ${ai}; justify-content: ${jc}; text-align: ${dz.align}; gap: ${sz('.16in', '.08in', '.04in')}; padding: ${sz('.3in', '.2in', '.1in')}; overflow: hidden; ${L === 'sign' ? '' : 'outline: 1px dashed #bbb;'} }
+      .tent { display: grid; grid-template-rows: 1fr 1fr; outline: 1px dashed #bbb; }
+      .tent .c { outline: none; } .tent .c.flip { transform: rotate(180deg); border-bottom: 1px dotted #999; }
+      .dept { font: 600 ${sz(15, 10, 8)}pt system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #555; }
+      .title { font-size: ${sz(40, 24, 15)}pt; line-height: 1.1; }
+      .sub { font-style: italic; color: #444; font-size: ${sz(17, 11, 9)}pt; }
+      .q svg { width: 100%; height: auto; display: block; }
+      .call { font: 600 ${sz(20, 12, 8)}pt system-ui, sans-serif; }
+      .nfc { display: flex; align-items: center; gap: .1in; font: 600 ${sz(16, 10, 7)}pt system-ui, sans-serif; color: #222; }
+      .tap { display: grid; place-items: center; flex: none; width: ${sz(1.1, 0.6, 0.35)}in; height: ${sz(1.1, 0.6, 0.35)}in; border: 2px dashed #333; border-radius: 50%; }
+      .tap svg { width: 60%; height: 60%; }
+      .url { font: ${sz(12, 8, 7)}pt ui-monospace, monospace; color: #666; }`;
+    const sheets = Array.from({ length: forPrint ? dz.copies : 1 }, () => `<div class="sheet">${cells}</div>`).join('');
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(ctx.title)} — sign</title><style>${css}</style></head><body>${sheets}${forPrint ? '<script>onload=()=>setTimeout(()=>print(),300)<\/script>' : ''}</body></html>`;
+  }
+
+  function openQr(kind, obj) {
+    const url = kind === 'tag' ? stationUrl(obj) : eventUrl(obj);
+    const name = kind === 'tag' ? obj.name : obj.title;
+    const dz = designFor(kind, obj);
+    const ctx = () => ({ url, title: kind === 'tag' ? obj.name : obj.title, dept: deptOf(kind, obj) });
     const nfc = 'NDEFReader' in window;
+    $('#qrTitle').textContent = 'Sign, QR & NFC — ' + name;
     $('#qrBody').innerHTML = `
-      <div class="qr-wrap">${qrSvg(url)}
-        <div class="url-box">${esc(url)}</div>
-        <div class="row" style="justify-content:center">
-          <button class="btn" id="qCopy">Copy link</button>
-          <button class="btn" id="qPng">Download PNG</button>
-          <button class="btn" id="qSvg">Download SVG</button>
+      <div class="designer">
+        <div class="dz-controls">
+          <fieldset><legend>Sign layout</legend>
+            <div class="grid2">
+              <label>Paper<select id="dLayout">
+                <option value="sign">Sign — 1 per page</option>
+                <option value="half">Half-page signs — 2 per page</option>
+                <option value="tent">Table tents — 2 per page, fold in half</option>
+                <option value="cards">Cards — 4 per page</option>
+                <option value="stickers">Stickers — 12 per page</option></select></label>
+              <label>Copies (pages)<input id="dCopies" type="number" min="1" max="50"></label>
+              <label>Text alignment<select id="dAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+              <label>Position on the page<select id="dValign"><option value="top">Top</option><option value="center">Middle</option><option value="bottom">Bottom</option><option value="spread">Spread out</option></select></label>
+              <label>QR code size<select id="dQr"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+              <label>Title font<select id="dFont"><option value="serif">Classic (serif)</option><option value="sans">Modern (sans-serif)</option></select></label>
+            </div>
+          </fieldset>
+          <fieldset><legend>What's on it, top to bottom</legend>
+            <div id="dParts" class="parts"></div>
+            <p class="hint">Untick to hide a line. Use ↑ ↓ to move it. Department and Title follow the ${kind === 'tag' ? 'code' : 'event'} unless you type something here.</p>
+          </fieldset>
+          <div class="row">
+            <button class="btn primary" id="dPrint">Print…</button>
+            <button class="btn" id="dSave">Save this layout</button>
+            <button class="btn" id="dReset">Reset</button>
+          </div>
+          <p class="hint">In the print window, turn off <b>Headers and footers</b> if your browser shows that option, and set margins to <b>None/Default</b>.</p>
+        </div>
+        <div class="dz-preview"><div class="pv-frame"><iframe id="dFrame" title="Sign preview" tabindex="-1"></iframe></div>
+          <div class="url-box">${esc(url)}</div>
+          <div class="row" style="justify-content:center">
+            <button class="btn sm" id="qCopy">Copy link</button>
+            <button class="btn sm" id="qPng">QR as PNG</button>
+            <button class="btn sm" id="qSvg">QR as SVG</button>
+          </div>
         </div>
       </div>
-      <fieldset style="margin-top:16px"><legend>Print</legend>
-        <div class="grid2">
-          <label>Layout<select id="pLayout">
-            <option value="tent">Table tents — 2 per page, fold in half</option>
-            <option value="sign">Sign — 1 per page</option>
-            <option value="cards">Cards — 4 per page</option>
-            <option value="stickers">Stickers — 12 per page</option></select></label>
-          <label>Line under the code<input id="pCall" value="Scan or tap for the digital program"></label>
-          <label>Copies (pages)<input id="pCopies" type="number" min="1" max="50" value="1"></label>
-          <label class="span2" style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="pNfc" checked> Show a “Tap your phone here” target (stick the NFC tag on the back, right behind it)</label>
-        </div>
-        <button class="btn primary" id="pGo">Print…</button>
-      </fieldset>
-      <fieldset><legend>NFC tags — write as many as you have signs</legend>
+      <fieldset style="margin-top:14px"><legend>NFC tags — write as many as you have signs</legend>
         ${nfc ? `<p class="hint">Press Start, then touch each blank tag (NTAG213/215/216) to the back of this phone, one after another. Every tag gets this same link.</p>
           <label style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="nLock"> Lock each tag after writing (permanent — stops anyone from rewriting a public sign; the link never needs to change)</label>
           <div class="row" style="margin-top:8px"><button class="btn primary" id="nWrite">Start writing tags</button><button class="btn" id="nStop" hidden>Stop</button></div>
           <p id="nMsg" class="hint" aria-live="polite"></p>`
-        : `<p class="hint">Writing tags works in Chrome on an Android phone — open this manager there. Or use the free <b>NFC Tools</b> app on any phone: Write → Add a record → URL → paste the link above (to lock a tag, NFC Tools → Other → Lock tag). Every iPhone XS or newer reads the tags without an app.</p>`}
+        : `<p class="hint">Writing tags works in Chrome on an Android phone — open this manager there. Or use the free <b>NFC Tools</b> app on any phone: Write → Add a record → URL → paste the link (to lock a tag, NFC Tools → Other → Lock tag). Every iPhone XS or newer reads the tags without an app.</p>`}
         <p class="hint">Tips: tags don't read through metal — on metal signs use “on-metal” tags. Stick the tag behind the printed tap target. Test each sign with a phone before hanging it.</p>
       </fieldset>`;
+
+    const setVals = () => {
+      $('#dLayout').value = dz.layout; $('#dCopies').value = dz.copies; $('#dAlign').value = dz.align;
+      $('#dValign').value = dz.valign; $('#dQr').value = dz.qrSize; $('#dFont').value = dz.font;
+    };
+    const paintParts = () => {
+      const c = ctx();
+      $('#dParts').innerHTML = dz.order.map((k, i) => `
+        <div class="part">
+          <input type="checkbox" data-show="${k}" ${dz.show[k] ? 'checked' : ''} aria-label="Show ${esc(PARTS[k])}">
+          <span class="pname">${esc(PARTS[k])}</span>
+          ${k === 'qr' ? '<span class="hint" style="margin:0">—</span>' : k === 'url' ? `<span class="hint" style="margin:0">${esc(url.replace(/^https:\/\//, ''))}</span>`
+            : `<input data-text="${k}" value="${esc(dz.text[k] || '')}" placeholder="${esc(k === 'dept' ? c.dept : k === 'title' ? c.title : '')}">`}
+          <button class="btn sm" data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
+          <button class="btn sm" data-down="${i}" ${i === dz.order.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
+        </div>`).join('');
+      $$('#dParts [data-show]').forEach((cb) => (cb.onchange = () => { dz.show[cb.dataset.show] = cb.checked; preview(); }));
+      $$('#dParts [data-text]').forEach((inp) => inp.addEventListener('input', () => { dz.text[inp.dataset.text] = inp.value; preview(); }));
+      $$('#dParts [data-up]').forEach((b) => (b.onclick = () => { const i = +b.dataset.up; [dz.order[i - 1], dz.order[i]] = [dz.order[i], dz.order[i - 1]]; paintParts(); preview(); }));
+      $$('#dParts [data-down]').forEach((b) => (b.onclick = () => { const i = +b.dataset.down; [dz.order[i + 1], dz.order[i]] = [dz.order[i], dz.order[i + 1]]; paintParts(); preview(); }));
+    };
+    let pvT;
+    const preview = () => { clearTimeout(pvT); pvT = setTimeout(() => { $('#dFrame').srcdoc = signHtml(dz, ctx(), false); }, 120); };
+    setVals(); paintParts(); preview();
+    [['#dLayout', 'layout'], ['#dAlign', 'align'], ['#dValign', 'valign'], ['#dQr', 'qrSize'], ['#dFont', 'font']].forEach(([id, k]) =>
+      ($(id).onchange = () => { dz[k] = $(id).value; preview(); }));
+    $('#dCopies').oninput = () => (dz.copies = Math.max(1, Math.min(50, +$('#dCopies').value || 1)));
+    $('#dPrint').onclick = () => {
+      const w = window.open('', '_blank');
+      if (!w) return toast('Allow pop-ups to print.', true);
+      w.document.write(signHtml(dz, ctx(), true)); w.document.close();
+    };
+    $('#dSave').onclick = () => { obj.design = JSON.parse(JSON.stringify(dz)); setDirty(true); toast('Layout saved — click Publish changes to keep it.'); };
+    $('#dReset').onclick = () => { Object.assign(dz, defaultDesign(kind, obj)); setVals(); paintParts(); preview(); };
+
     $('#qCopy').onclick = () => navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast('Copy failed', true));
-    const fname = slugify(title) || 'qr';
+    const fname = slugify(name) || 'qr';
     $('#qSvg').onclick = () => download(new Blob([qrSvg(url, 1024)], { type: 'image/svg+xml' }), fname + '-qr.svg');
     $('#qPng').onclick = () => {
       const img = new Image();
       img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 1200; c.getContext('2d').drawImage(img, 0, 0, 1200, 1200); c.toBlob((b) => download(b, fname + '-qr.png')); };
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(url, 1200));
     };
-    $('#pGo').onclick = () => printCards({ url, title: cardTitle, sub: cardSub, layout: $('#pLayout').value, call: $('#pCall').value, nfc: $('#pNfc').checked, copies: Math.max(1, Math.min(50, +$('#pCopies').value || 1)) });
-    if (nfc) {
-      $('#nWrite').onclick = () => writeTags(url);
-      $('#nStop').onclick = stopTags;
-    }
+    if (nfc) { $('#nWrite').onclick = () => writeTags(url); $('#nStop').onclick = stopTags; }
     $('#qrDlg').showModal();
   }
   $('#qrDlg').addEventListener('close', () => stopTags());
+  function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
   // Batch NFC writing: keeps going tag after tag until Stop (or the dialog closes).
   let tagRun = null;
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   function stopTags() {
     if (!tagRun) return;
     tagRun.ctl.abort();
@@ -679,7 +844,7 @@
         run.n++;
         if (navigator.vibrate) navigator.vibrate(120);
         m.textContent = `✅ ${run.n} written${lock ? ' and locked' : ''}. Move it away…`;
-        await sleep(2500); // time to swap tags so the same one isn't written twice
+        await sleep(2500);
       } catch (e) {
         if (e.name === 'AbortError' || tagRun !== run) break;
         m.textContent = '❌ ' + (e.name === 'NotAllowedError' ? 'NFC permission was blocked — allow NFC for this site in Chrome settings.' : e.message + ' — try that tag again.');
@@ -690,57 +855,19 @@
     if (tagRun === run) stopTags();
     m.textContent = `Done — ${run.n} tag${run.n === 1 ? '' : 's'} written${lock && run.n ? ' and locked' : ''}.`;
   }
-  const TAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2" stroke-linecap="round"><path d="M6 8.5a5 5 0 0 1 0 7"/><path d="M9.5 6a9 9 0 0 1 0 12"/><path d="M13 3.5a13 13 0 0 1 0 17"/></svg>';
-  function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-
-  function printCards({ url, title, sub, layout, call, nfc, copies = 1 }) {
-    const org = data.settings.orgName || '';
-    const per = { tent: 2, sign: 1, cards: 4, stickers: 12 }[layout];
-    const short = url.replace(/^https:\/\//, '');
-    const card = (flip) => `<div class="c ${flip ? 'flip' : ''}">
-        ${layout !== 'stickers' ? `<div class="org">${esc(org)}</div><div class="t">${esc(title)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}` : ''}
-        <div class="q">${qrSvg(url, 600)}</div>
-        <div class="call">${esc(call)}</div>
-        ${nfc ? `<div class="nfc"><span class="tap">${TAP_ICON}</span><span>Tap your phone here</span></div>` : ''}
-        ${layout === 'sign' || layout === 'tent' ? `<div class="u">${esc(short)}</div>` : ''}
-      </div>`;
-    const cells = layout === 'tent' ? `<div class="tent">${card(true)}${card(false)}</div><div class="tent">${card(true)}${card(false)}</div>` : Array.from({ length: per }, () => card(false)).join('');
-    const sheets = Array.from({ length: copies }, () => `<div class="sheet">${cells}</div>`).join('');
-    const css = `
-      @page { size: letter; margin: 0.4in; }
-      body { margin: 0; font-family: Georgia, 'Palatino Linotype', serif; color: #111; }
-      .sheet { display: grid; width: 7.7in; height: 10.2in; break-after: page; ${layout === 'sign' ? 'grid-template: 1fr / 1fr;' : layout === 'cards' ? 'grid-template: 1fr 1fr / 1fr 1fr;' : layout === 'stickers' ? 'grid-template: repeat(4,1fr) / repeat(3,1fr);' : 'grid-template: 1fr 1fr / 1fr;'} }
-      .c { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: .2in; border: 1px dashed #bbb; overflow: hidden; }
-      .tent { display: grid; grid-template-rows: 1fr 1fr; border: 1px dashed #bbb; }
-      .tent .c { border: none; } .tent .c.flip { transform: rotate(180deg); border-bottom: 1px dotted #999; }
-      .org { font: 600 ${layout === 'sign' ? 14 : 9}pt system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #555; }
-      .t { font-size: ${layout === 'sign' ? 40 : layout === 'tent' ? 22 : 16}pt; margin: .06in 0 0; line-height: 1.1; }
-      .s { font-style: italic; color: #444; font-size: ${layout === 'sign' ? 16 : 10}pt; }
-      .q svg { width: ${layout === 'sign' ? '4.6in' : layout === 'tent' ? '2.6in' : layout === 'cards' ? '2.3in' : '1.6in'}; height: auto; display: block; margin: .12in auto .06in; }
-      .call { font: 600 ${layout === 'sign' ? 20 : layout === 'stickers' ? 8 : 11}pt system-ui, sans-serif; }
-      .sheet:last-child { break-after: auto; }
-      .nfc { display: flex; align-items: center; gap: .1in; font: 600 ${layout === 'sign' ? 16 : 8}pt system-ui, sans-serif; color: #222; margin-top: ${layout === 'sign' ? '.2in' : '.05in'}; }
-      .tap { display: grid; place-items: center; width: ${layout === 'sign' ? '1.1in' : layout === 'stickers' ? '.35in' : '.55in'}; height: ${layout === 'sign' ? '1.1in' : layout === 'stickers' ? '.35in' : '.55in'}; border: 2px dashed #333; border-radius: 50%; }
-      .tap svg { width: 60%; height: 60%; }
-      .u { font: ${layout === 'sign' ? 12 : 8}pt ui-monospace, monospace; color: #666; margin-top: .06in; }`;
-    const w = window.open('', '_blank');
-    if (!w) return toast('Allow pop-ups to print.', true);
-    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)} — QR</title><style>${css}</style></head><body>${sheets}<script>onload=()=>setTimeout(()=>print(),250)<\/script></body></html>`);
-    w.document.close();
-  }
 
   /* ---------------- boot ---------------- */
-  $('#cfgOwner').value = cfg.owner; $('#cfgRepo').value = cfg.repo; $('#cfgBranch').value = cfg.branch; $('#cfgSite').value = cfg.site; $('#cfgToken').value = cfg.token;
-  $('#connectBtn').onclick = connect;
-  $('#forgetBtn').onclick = () => { cfg.token = ''; $('#cfgToken').value = ''; store.set('dps.cfg', cfg); connected = false; paintConn(); toast('Token removed from this browser.'); };
   $('#saveBtn').onclick = publish;
   $('#reloadBtn').onclick = async () => {
     if (dirty && !confirm('Discard unpublished changes and reload?')) return;
-    try { connected ? await loadFromGitHub() : await loadLocal(); toast('Reloaded'); } catch (e) { toast(e.message, true); }
+    try { await loadData(); toast('Reloaded'); } catch (e) { toast(e.message, true); }
+  };
+  $('#signOutBtn').onclick = () => {
+    if (dirty && !confirm('You have unpublished changes. Sign out anyway?')) return;
+    dirty = false; me = null; idToken = null; store.set('dps.idt', null);
+    try { google.accounts.id.disableAutoSelect(); } catch {}
+    showGate('Signed out.');
   };
   $$('.tabs .tab').forEach((b) => (b.onclick = () => { view = b.dataset.view; render(); }));
-  async function loadLocal() { try { data = await DPS.loadData(); } catch { data = DPS.normalize({}); } setDirty(false); render(); }
-
-  paintConn();
-  if (cfg.token) connect(); else { $('#setup').open = true; loadLocal(); }
+  showGate();
 })();

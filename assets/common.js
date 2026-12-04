@@ -81,10 +81,24 @@
     };
   };
 
+  // Where data and uploaded files live (Supabase project "theatre-inventory"), and the sign-in setup.
+  DPS.API = 'https://hbodfwlvsfykhewbdzpu.supabase.co/functions/v1/programs-api';
+  DPS.STORE = 'https://hbodfwlvsfykhewbdzpu.supabase.co/storage/v1/object/public/programs/';
+  DPS.GOOGLE_CLIENT_ID = '429266563329-677t97fuhed0v47p5odrfog71qhcqdh6.apps.googleusercontent.com';
+  DPS.fileUrl = (p) => (DPS.safePath(p) ? DPS.STORE + DPS.safePath(p) : '');
+
   DPS.loadData = async () => {
-    const r = await fetch('data/events.json?v=' + Date.now(), { cache: 'no-store' });
+    let r = await fetch(DPS.STORE + 'data/events.json?v=' + Date.now(), { cache: 'no-store' }).catch(() => null);
+    if (!r || !r.ok) r = await fetch('data/events.json?v=' + Date.now(), { cache: 'no-store' }); // before the first publish
     if (!r.ok) throw new Error('Could not load events (' + r.status + ')');
     return DPS.normalize(await r.json());
+  };
+
+  /** Department line for an event: its own, else its first reusable code's, else the organization name. */
+  DPS.deptFor = (data, ev) => {
+    if (ev && ev.dept) return ev.dept;
+    const t = ev && data.tags.find((x) => (x.events || []).includes(ev.id) && x.dept);
+    return (t && t.dept) || data.settings.orgName || '';
   };
 
   DPS.DOC_LABELS = ['Program', 'Playbill', 'Schedule', 'Cast & Crew', "Director's Notes", 'Who’s Who', 'Sponsors', 'Map'];

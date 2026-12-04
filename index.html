@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#110f13">
 <title>Digital Programs</title>
-<link rel="stylesheet" href="assets/base.css?v=20261204b">
+<link rel="stylesheet" href="assets/base.css?v=20261204c">
 <style>
   body { min-height: 100vh; display: flex; flex-direction: column; }
   .site {
@@ -92,10 +92,11 @@
 <main id="app"><div class="loading">Loading…</div></main>
 <footer id="footer"></footer>
 
-<script src="assets/common.js?v=20261204b"></script>
+<script src="assets/common.js?v=20261204c"></script>
 <script>
 (() => {
-  const { esc, safeUrl, safePath, safeColor, availability } = DPS;
+  const { esc, safeUrl, safeColor, availability } = DPS;
+  const safePath = DPS.fileUrl; // stored file paths → public file URLs
   const app = document.getElementById('app');
   const params = new URLSearchParams(location.search);
   const preview = params.get('preview') === '1';
@@ -184,6 +185,7 @@
     const tag = data.tags.find((t) => t.id === tagId);
     if (!tag) return showList(liveEvents(), 'Now Playing');
     const { live, upcoming } = DPS.tagEvents(data, tag);
+    if (tag.dept) document.getElementById('orgName').textContent = tag.dept;
     if (live.length === 1) return renderEvent(live[0], false);
     if (live.length > 1) return showList(live, tag.name || 'Choose an event');
     // Nothing live on this code right now: say what's next, then anything else that's playing.
@@ -218,6 +220,7 @@
     const docs = (ev.docs || []).filter((d) => d && d.label);
     const cover = safePath(ev.cover);
     document.title = ev.title + ' — ' + (data.settings.orgName || 'Program');
+    document.getElementById('orgName').textContent = DPS.deptFor(data, ev) || 'Programs';
     document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
     const meta = [ev.dates, ev.venue].filter(Boolean).map(esc).join(' · ');
     app.innerHTML = `
