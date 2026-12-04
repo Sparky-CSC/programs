@@ -211,3 +211,12 @@ legend + * { clear: both; }
   font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif; display: grid; place-items: center; color: inherit; }
 .ico-pop .row { flex-wrap: wrap; }
 .ico-pop #icoCustom { flex: 1 1 120px; min-width: 0; width: auto; }
+
+
+/* codes grouped by location */
+.grp { font-family: var(--display); font-weight: 400; font-size: 1.35rem; margin: 26px 0 10px; display: flex; align-items: baseline; gap: 10px; }
+.grp:first-of-type { margin-top: 6px; }
+.grp .hint { font-family: var(--sans); font-size: .85rem; }
+.posted { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 2px 0 8px; }
+.posted span { flex: none; font-size: .86rem; color: var(--dim); }
+.posted input { padding: 7px 10px; }

@@ -650,10 +650,19 @@
       if (l.length > 1) return `Opens now: a menu of ${l.length} programs`;
       return u.length ? `Nothing live · next: <b>${esc(u[0].title)}</b> at ${esc(fmtShort(availability(u[0]).from))}` : 'Nothing live or scheduled';
     };
+    // Group codes by location: one section per venue, then codes that work at any venue.
+    const indexed = data.tags.map((t, i) => [t, i]);
+    const groups = [];
+    data.venues.forEach((v) => {
+      const items = indexed.filter(([t]) => t.venueId === v.id);
+      if (items.length) groups.push([v.name, items.length + (items.length > 1 ? ' codes' : ' code'), items]);
+    });
+    const anywhere = indexed.filter(([t]) => !t.venueId || !data.venues.some((v) => v.id === t.venueId));
+    if (anywhere.length) groups.push([groups.length ? 'Any location' : 'Reusable codes', groups.length ? 'department or type codes that work everywhere' : '', anywhere]);
     $('#view').innerHTML = `
       <div class="toolbar"><p class="muted" style="margin:0;max-width:680px">Print a <b>reusable code</b> once and keep using it. Set a code to a <b>department</b> (e.g. every Music event), a <b>venue</b> (e.g. everything in the PAC lobby), an <b>event type</b> (e.g. every Lecture), or any mix — new events land on the right signs by themselves. Tick extra events by hand if you need to. Each program's open/expire times decide what a scan shows right now.</p>
-        <button class="btn primary" id="newSt">＋ New code</button></div>
-      ${data.tags.length ? `<div class="st-list">${data.tags.map((t, i) => {
+        <div class="row">${data.venues.length ? '<button class="btn" id="perVenue">＋ Codes for every venue</button>' : ''}<button class="btn primary" id="newSt">＋ New code</button></div></div>
+      ${data.tags.length ? groups.map(([title, note, items]) => `<h3 class="grp">${esc(title)}${note ? `<span class="hint">${esc(note)}</span>` : ''}</h3><div class="st-list">${items.map(([t, i]) => {
         const rule = t.venueId || t.deptId || t.typeId;
         const auto = rule ? data.events.filter((ev) => DPS.tagMatches(data, { ...t, events: [] }, ev)) : [];
         const autoIds = new Set(auto.map((ev) => ev.id));
@@ -668,10 +677,23 @@
           </div>
           <div class="row"><button class="btn sm primary" data-tq="${i}">Sign / QR / NFC</button><a class="btn sm" href="${esc(stationUrl(t))}" target="_blank" rel="noopener">Open ↗</a>
           <button class="btn sm danger" data-td="${i}">Delete</button></div></div>
+          <label class="posted"><span>Where it's posted</span><input data-tpost="${i}" value="${esc(t.posted || '')}" placeholder="e.g. Lobby east wall, box office window — 2 signs, 2 NFC tags"></label>
           <p class="hint" style="margin:0 0 6px">${esc(stationUrl(t))} · ${nowText(t)}</p>
           <p class="hint" style="margin:0 0 8px">${rule ? `Included automatically (${auto.length}): ${auto.map((ev) => esc(ev.title) + (isLive(ev) ? ' <span class="badge live">live</span>' : '')).join(', ') || 'none yet'}` : 'No department, venue or type chosen — only the events ticked below are on this code.'}</p>
           <div class="st-evs">${others.length ? `<span class="hint" style="margin:0;width:100%">${rule ? 'Also include:' : 'Events on this code:'}</span>` + others.map((ev) => `<label><input type="checkbox" data-te="${i}" value="${esc(ev.id)}" ${(t.events || []).includes(ev.id) ? 'checked' : ''}> ${esc(ev.title)} ${isLive(ev) ? '<span class="badge live">live</span>' : ''}</label>`).join('') : (data.events.length ? '' : '<span class="muted">Create events first.</span>')}</div>
-        </div>`; }).join('')}</div>` : `<div class="empty-box">No reusable codes yet. Make one per department (Theatre, Music) or per place (Lobby, Box Office).</div>`}`;
+        </div>`; }).join('')}</div>`).join('') : `<div class="empty-box">No reusable codes yet. Make one per department (Theatre, Music) or per place — or press “Codes for every venue”.</div>`}`;
+    if ($('#perVenue')) $('#perVenue').onclick = () => {
+      let made = 0;
+      data.venues.forEach((v) => {
+        if (data.tags.some((t) => t.venueId === v.id && !t.deptId && !t.typeId)) return;
+        data.tags.push({ id: uniqueCodeId(v.name), name: v.name, deptId: '', venueId: v.id, typeId: '', events: [], posted: '' });
+        made++;
+      });
+      if (made) setDirty(true);
+      toast(made ? `Made ${made} code${made > 1 ? 's' : ''} — one per venue.` : 'Every venue already has its own code.');
+      renderStations();
+    };
+    $$('[data-tpost]').forEach((inp) => inp.addEventListener('input', () => { data.tags[+inp.dataset.tpost].posted = inp.value; setDirty(true); }));
     $('#newSt').onclick = () => {
       const name = prompt('Name for this reusable code (e.g. Music Concerts, PAC Lobby):', '');
       if (!name || !name.trim()) return;
