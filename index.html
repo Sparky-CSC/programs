@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#110f13">
+<title>Digital Programs</title>
+<link rel="stylesheet" href="assets/base.css">
+<style>
+  body { min-height: 100vh; display: flex; flex-direction: column; }
+  .site {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line);
+  }
+  .site a.home { color: var(--text); text-decoration: none; font-family: var(--serif); font-size: 1.02rem; }
+  .site a.home small { display: block; font-family: var(--sans); color: var(--dim); font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; }
+  .site .tools { display: flex; gap: 6px; }
+  .icon-btn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; font-size: 1.05rem; }
+  main { flex: 1; width: 100%; max-width: 860px; margin: 0 auto; padding: 0 0 40px; }
+  footer { text-align: center; color: var(--dim); font-size: .78rem; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+
+  /* Event list */
+  .list-head { padding: 28px 18px 8px; }
+  .list-head h1 { font-family: var(--serif); font-weight: 500; font-size: 1.9rem; margin: 0 0 4px; }
+  .cards { display: grid; gap: 14px; padding: 14px 16px; }
+  .card {
+    display: grid; grid-template-columns: 92px 1fr; gap: 14px; align-items: center;
+    background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--ev, var(--accent));
+    border-radius: var(--radius); padding: 12px; color: var(--text); text-decoration: none;
+  }
+  .card:hover { border-color: var(--ev, var(--accent)); }
+  .card .thumb { width: 92px; height: 92px; border-radius: 8px; background: var(--surface-2) center/cover no-repeat; display: grid; place-items: center; font-size: 2rem; }
+  .card h2 { font-family: var(--serif); font-weight: 500; font-size: 1.25rem; margin: 0 0 2px; line-height: 1.25; }
+  .card p { margin: 0; color: var(--dim); font-size: .88rem; }
+  .empty { text-align: center; color: var(--dim); padding: 56px 20px; }
+  .empty .big { font-size: 2.6rem; }
+
+  /* Event page */
+  .event { --ev: var(--accent); }
+  .hero { position: relative; padding: 30px 18px 18px; text-align: center; overflow: hidden; }
+  .hero.has-cover { padding-top: 0; }
+  .hero .cover { width: 100%; max-height: 360px; object-fit: cover; display: block; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+  .hero .kicker { color: var(--ev); text-transform: uppercase; letter-spacing: .16em; font-size: .72rem; font-weight: 650; }
+  .hero h1 { font-family: var(--serif); font-weight: 500; font-size: clamp(1.8rem, 6vw, 2.6rem); line-height: 1.12; margin: 6px 0 6px; }
+  .hero .sub { font-family: var(--serif); font-style: italic; color: var(--dim); margin: 0 0 6px; font-size: 1.05rem; }
+  .hero .meta { color: var(--dim); font-size: .88rem; margin: 0; }
+  .tabs {
+    position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+    padding: 10px 14px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; padding: 8px 15px; border-radius: 99px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; font-size: .9rem; white-space: nowrap; }
+  .tab[aria-selected='true'] { background: var(--ev); border-color: var(--ev); color: var(--accent-ink); font-weight: 650; }
+  .doc { padding: 14px 0 0; }
+  .doc-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px 10px; flex-wrap: wrap; }
+  .doc-bar .group { display: flex; gap: 6px; align-items: center; }
+  .pdf-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 0 10px; margin: 0 auto; }
+  .page { background: #fff; position: relative; box-shadow: 0 2px 14px rgba(0,0,0,.35); }
+  .page canvas { display: block; width: 100%; height: 100%; }
+  .page .pnum { position: absolute; right: 8px; bottom: 6px; font-size: .7rem; color: #888; }
+  .imgs { display: flex; flex-direction: column; gap: 10px; align-items: center; padding: 0 8px; }
+  .imgs img { max-width: 100%; height: auto; display: block; border-radius: 4px; background: var(--surface-2); }
+  .text-doc { padding: 4px 20px 20px; font-size: 1.04rem; }
+  .text-doc h3 { font-family: var(--serif); font-weight: 500; font-size: 1.35rem; margin: 22px 0 6px; color: var(--ev); }
+  .text-doc p { margin: 0 0 12px; white-space: pre-line; }
+  .word-doc { padding: 4px 20px 24px; font-size: 1.04rem; overflow-wrap: anywhere; }
+  .word-doc h1, .word-doc h2, .word-doc h3 { font-family: var(--serif); font-weight: 500; color: var(--ev); line-height: 1.2; margin: 22px 0 8px; }
+  .word-doc h1 { font-size: 1.6rem; } .word-doc h2 { font-size: 1.35rem; } .word-doc h3 { font-size: 1.15rem; }
+  .word-doc p { margin: 0 0 10px; }
+  .word-doc img { max-width: 100%; height: auto; border-radius: 4px; }
+  .word-doc table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; font-size: .95rem; }
+  .word-doc td, .word-doc th { border-bottom: 1px solid var(--line); padding: 6px 8px; vertical-align: top; text-align: left; }
+  .word-doc ul, .word-doc ol { padding-left: 1.3em; }
+  .link-doc { margin: 20px 16px; padding: 22px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); text-align: center; }
+  .notice { margin: 28px 16px; padding: 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); text-align: center; }
+  .notice h2 { font-family: var(--serif); font-weight: 500; margin: 6px 0; }
+  .preview-banner { background: #6b4b10; color: #fff3d6; text-align: center; padding: 6px 12px; font-size: .84rem; }
+  .dim-mode main { filter: brightness(.72); }
+</style>
+</head>
+<body>
+<header class="site">
+  <a class="home" href="./" id="homeLink"><small id="orgTag">Digital Programs</small><span id="orgName">Programs</span></a>
+  <div class="tools">
+    <button class="icon-btn" id="shareBtn" title="Share" aria-label="Share this page" hidden>⤴</button>
+    <button class="icon-btn" id="dimBtn" title="Dim for the theatre" aria-label="Dim screen for the theatre" aria-pressed="false">◐</button>
+    <button class="icon-btn" id="themeBtn" title="Light / dark" aria-label="Switch light or dark">☀</button>
+  </div>
+</header>
+<main id="app"><div class="loading">Loading…</div></main>
+<footer id="footer"></footer>
+
+<script src="assets/common.js"></script>
+<script>
+(() => {
+  const { esc, safeUrl, safePath, safeColor, availability } = DPS;
+  const app = document.getElementById('app');
+  const params = new URLSearchParams(location.search);
+  const preview = params.get('preview') === '1';
+  let data = null;
+
+  /* ---------- theme / dim (remembered per phone) ---------- */
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  };
+  const root = document.documentElement;
+  if (store.get('dps.theme') === 'light') root.dataset.theme = 'light';
+  if (store.get('dps.dim') === '1') document.body.classList.add('dim-mode');
+  const themeBtn = document.getElementById('themeBtn');
+  const dimBtn = document.getElementById('dimBtn');
+  const syncBtns = () => {
+    themeBtn.textContent = root.dataset.theme === 'light' ? '☾' : '☀';
+    dimBtn.setAttribute('aria-pressed', document.body.classList.contains('dim-mode'));
+  };
+  themeBtn.onclick = () => {
+    if (root.dataset.theme === 'light') { delete root.dataset.theme; store.set('dps.theme', 'dark'); }
+    else { root.dataset.theme = 'light'; store.set('dps.theme', 'light'); }
+    syncBtns();
+  };
+  dimBtn.onclick = () => { store.set('dps.dim', document.body.classList.toggle('dim-mode') ? '1' : '0'); syncBtns(); };
+  syncBtns();
+
+  const shareBtn = document.getElementById('shareBtn');
+  if (navigator.share) {
+    shareBtn.hidden = false;
+    shareBtn.onclick = () => navigator.share({ title: document.title, url: location.href.replace(/[?&]preview=1/, '') }).catch(() => {});
+  }
+
+  /* ---------- boot ---------- */
+  DPS.loadData().then((d) => {
+    data = d;
+    const s = d.settings;
+    document.getElementById('orgName').textContent = s.orgName || 'Programs';
+    document.getElementById('orgTag').textContent = s.tagline || 'Digital Programs';
+    document.getElementById('footer').textContent = s.footer || s.orgName || '';
+    root.style.setProperty('--accent', safeColor(s.accent));
+    route();
+  }).catch((e) => {
+    app.innerHTML = `<div class="notice"><h2>Programs are unavailable</h2><p class="muted">${esc(e.message)}. Please check your connection and try again.</p><button class="btn" onclick="location.reload()">Try again</button></div>`;
+  });
+
+  function liveEvents() { return data.events.filter((e) => availability(e).live); }
+
+  function route() {
+    const slug = params.get('e');
+    const tag = params.get('t');
+    if (slug) return showEventBySlug(slug);
+    if (tag) return showTag(tag);
+    showList(liveEvents(), null);
+  }
+
+  /* ---------- list ---------- */
+  function cardHtml(ev) {
+    const cover = safePath(ev.cover);
+    const color = safeColor(ev.accent, safeColor(data.settings.accent));
+    const meta = [ev.dates, ev.venue].filter(Boolean).map(esc).join(' · ');
+    return `<a class="card" style="--ev:${color}" href="?e=${encodeURIComponent(ev.slug)}">
+      <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : '🎭'}</div>
+      <div><h2>${esc(ev.title)}</h2>${ev.subtitle ? `<p>${esc(ev.subtitle)}</p>` : ''}${meta ? `<p>${meta}</p>` : ''}</div>
+    </a>`;
+  }
+
+  function showList(events, heading, note) {
+    document.title = (heading || 'Now Playing') + ' — ' + (data.settings.orgName || 'Digital Programs');
+    app.innerHTML = `
+      <div class="list-head"><h1>${esc(heading || 'Now Playing')}</h1>
+        ${note ? `<p class="muted">${note}</p>` : `<p class="muted">Choose an event to open its program.</p>`}</div>
+      ${events.length ? `<div class="cards">${events.map(cardHtml).join('')}</div>`
+        : `<div class="empty"><div class="big">🎭</div><p>There are no programs available right now.<br>Please check back closer to curtain.</p></div>`}`;
+  }
+
+  /* ---------- station (tag) ---------- */
+  function showTag(tagId) {
+    const tag = data.tags.find((t) => t.id === tagId);
+    if (!tag) return showList(liveEvents(), 'Now Playing');
+    const evs = (tag.events || []).map((id) => data.events.find((e) => e.id === id)).filter((e) => e && availability(e).live);
+    if (evs.length === 1) return renderEvent(evs[0], false);
+    if (evs.length === 0) return showList(liveEvents(), 'Now Playing', `Nothing is scheduled at ${esc(tag.name)} right now. Here is everything that's currently available.`);
+    showList(evs, tag.name || 'Choose an event');
+  }
+
+  /* ---------- event ---------- */
+  function showEventBySlug(slug) {
+    const ev = data.events.find((e) => e.slug === slug) || data.events.find((e) => (e.oldSlugs || []).includes(slug));
+    if (!ev) return showList(liveEvents(), 'Now Playing', 'We couldn’t find that program. Here is everything currently available.');
+    const av = availability(ev);
+    if (av.live || preview) return renderEvent(ev, !av.live);
+    let msg;
+    if (av.reason === 'upcoming') msg = `The digital program for <strong>${esc(ev.title)}</strong> will be available on ${esc(DPS.fmtDay(av.from))}.`;
+    else msg = `The digital program for <strong>${esc(ev.title)}</strong> isn’t available right now.`;
+    const others = liveEvents();
+    app.innerHTML = `<div class="notice"><div style="font-size:2.2rem">🎟️</div><h2>${esc(ev.title)}</h2><p class="muted">${msg}</p></div>
+      ${others.length ? `<div class="list-head"><h1 style="font-size:1.3rem">Now Playing</h1></div><div class="cards">${others.map(cardHtml).join('')}</div>` : ''}`;
+  }
+
+  let currentEv = null;
+  function renderEvent(ev, isPreview) {
+    currentEv = ev;
+    const color = safeColor(ev.accent, safeColor(data.settings.accent));
+    const docs = (ev.docs || []).filter((d) => d && d.label);
+    const cover = safePath(ev.cover);
+    document.title = ev.title + ' — ' + (data.settings.orgName || 'Program');
+    document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
+    const meta = [ev.dates, ev.venue].filter(Boolean).map(esc).join(' · ');
+    app.innerHTML = `
+      ${isPreview ? `<div class="preview-banner">Preview only — patrons can’t see this yet (${esc({ upcoming: 'scheduled', closed: 'closed', draft: 'draft' }[availability(ev).reason] || 'hidden')}).</div>` : ''}
+      <article class="event" style="--ev:${color}">
+        <div class="hero ${cover ? 'has-cover' : ''}">
+          ${cover ? `<img class="cover" src="${esc(cover)}" alt="">` : ''}
+          ${ev.kicker ? `<div class="kicker">${esc(ev.kicker)}</div>` : ''}
+          <h1>${esc(ev.title)}</h1>
+          ${ev.subtitle ? `<p class="sub">${esc(ev.subtitle)}</p>` : ''}
+          ${meta ? `<p class="meta">${meta}</p>` : ''}
+        </div>
+        ${docs.length > 1 ? `<nav class="tabs" role="tablist" aria-label="Documents">${docs.map((d, i) =>
+          `<button class="tab" role="tab" data-i="${i}" aria-selected="false">${esc(d.label)}</button>`).join('')}</nav>` : ''}
+        <section class="doc" id="doc" role="tabpanel"></section>
+      </article>`;
+    if (!docs.length) {
+      document.getElementById('doc').innerHTML = `<div class="empty"><p>The program for this event is coming soon.</p></div>`;
+      return;
+    }
+    const want = params.get('d');
+    let start = Math.max(0, docs.findIndex((d) => d.id === want));
+    app.querySelectorAll('.tab').forEach((b) => (b.onclick = () => openDoc(docs, +b.dataset.i, true)));
+    openDoc(docs, start, false);
+  }
+
+  function openDoc(docs, i, user) {
+    const d = docs[i];
+    app.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(+b.dataset.i === i)));
+    if (user) {
+      const u = new URL(location.href);
+      if (!u.searchParams.get('e') && currentEv) u.searchParams.set('e', currentEv.slug);
+      u.searchParams.delete('t');
+      u.searchParams.set('d', d.id);
+      history.replaceState(null, '', u);
+    }
+    const el = document.getElementById('doc');
+    stopPdf();
+    if (d.type === 'pdf') return renderPdf(d, el);
+    if (d.type === 'images') {
+      const pages = (d.pages || []).map(safePath).filter(Boolean);
+      el.innerHTML = `<div class="imgs">${pages.map((p, n) => `<img src="${esc(p)}" loading="${n < 2 ? 'eager' : 'lazy'}" alt="${esc(d.label)} page ${n + 1}">`).join('')}</div>`;
+      return;
+    }
+    if (d.type === 'word') return renderWord(d, el);
+    if (d.type === 'link') {
+      const url = safeUrl(d.url);
+      el.innerHTML = `<div class="link-doc"><p>${esc(d.note || 'This item opens on another website.')}</p>
+        ${url ? `<a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener">Open ${esc(d.label)} ↗</a>` : '<p class="muted">Link unavailable.</p>'}</div>`;
+      return;
+    }
+    if (d.type === 'text') {
+      const blocks = String(d.body || '').split(/\n{2,}/).map((b) => {
+        b = b.trim();
+        if (!b) return '';
+        if (b.startsWith('# ')) {
+          const [h, ...rest] = b.split('\n');
+          return `<h3>${esc(h.slice(2))}</h3>${rest.length ? `<p>${esc(rest.join('\n'))}</p>` : ''}`;
+        }
+        return `<p>${esc(b)}</p>`;
+      }).join('');
+      el.innerHTML = `<div class="text-doc">${blocks}</div>`;
+      return;
+    }
+    el.innerHTML = `<div class="empty">This item can’t be shown.</div>`;
+  }
+
+  /* ---------- Word (converted to HTML when uploaded; sanitized again here) ---------- */
+  let purifyP;
+  function loadPurify() {
+    if (window.DOMPurify) return Promise.resolve(window.DOMPurify);
+    return (purifyP ||= new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'assets/vendor/purify.min.js';
+      s.onload = () => res(window.DOMPurify);
+      s.onerror = () => { purifyP = null; rej(new Error('viewer failed to load')); };
+      document.head.appendChild(s);
+    }));
+  }
+  async function renderWord(d, el) {
+    const path = safePath(d.path), orig = safePath(d.original);
+    el.innerHTML = `<div class="doc-bar"><span></span>${orig ? `<a class="btn sm" href="${esc(orig)}" download>Download Word file</a>` : ''}</div><div class="word-doc" id="wd"><div class="loading">Opening ${esc(d.label)}…</div></div>`;
+    try {
+      const [purify, html] = await Promise.all([loadPurify(), fetch(path, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(); return r.text(); })]);
+      const box = document.getElementById('wd');
+      if (!box) return;
+      box.innerHTML = purify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input', 'iframe'], FORBID_ATTR: ['style'] });
+      box.querySelectorAll('a[href]').forEach((a) => { if (!safeUrl(a.getAttribute('href')) && !a.getAttribute('href').startsWith('#')) a.removeAttribute('href'); else { a.target = '_blank'; a.rel = 'noopener'; } });
+    } catch {
+      const box = document.getElementById('wd');
+      if (box) box.innerHTML = `<div class="notice"><p>This document couldn’t be displayed.</p>${orig ? `<a class="btn primary" href="${esc(orig)}" download>Download it</a>` : ''}</div>`;
+    }
+  }
+
+  /* ---------- PDF (pdf.js renders it inline — Android Chrome won't show PDFs on its own) ---------- */
+  const PDFJS = 'assets/vendor/';
+  let pdfLibPromise = null;
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (!pdfLibPromise) pdfLibPromise = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = PDFJS + 'pdf.min.js';
+      s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; res(window.pdfjsLib); };
+      s.onerror = () => { pdfLibPromise = null; rej(new Error('viewer failed to load')); };
+      document.head.appendChild(s);
+    });
+    return pdfLibPromise;
+  }
+
+  let pdfState = null;
+  function stopPdf() {
+    if (!pdfState) return;
+    pdfState.dead = true;
+    pdfState.observer && pdfState.observer.disconnect();
+    window.removeEventListener('resize', pdfState.onResize);
+    try { pdfState.pdf && pdfState.pdf.destroy(); } catch {}
+    pdfState = null;
+  }
+
+  async function renderPdf(d, el) {
+    const path = safePath(d.path);
+    if (!path) { el.innerHTML = '<div class="empty">This file is missing.</div>'; return; }
+    el.innerHTML = `
+      <div class="doc-bar">
+        <span class="muted" id="pcount">Loading…</span>
+        <span class="group">
+          <button class="btn sm" id="zOut" aria-label="Zoom out">−</button>
+          <button class="btn sm" id="zIn" aria-label="Zoom in">+</button>
+          <a class="btn sm" href="${esc(path)}" target="_blank" rel="noopener">Open PDF</a>
+        </span>
+      </div>
+      <div class="pdf-scroll"><div class="pdf-pages" id="pages"><div class="loading">Opening ${esc(d.label)}…</div></div></div>`;
+    const st = (pdfState = { zoom: 1, dead: false, pages: [] });
+    let lib;
+    try {
+      lib = await loadPdfJs();
+      st.pdf = await lib.getDocument({ url: path }).promise;
+    } catch (e) {
+      if (st.dead) return;
+      el.querySelector('#pages').innerHTML = `<div class="notice"><p>The program couldn’t be displayed here.</p><a class="btn primary" href="${esc(path)}" target="_blank" rel="noopener">Open the PDF</a></div>`;
+      el.querySelector('#pcount').textContent = '';
+      return;
+    }
+    if (st.dead) return;
+    const n = st.pdf.numPages;
+    el.querySelector('#pcount').textContent = n + (n === 1 ? ' page' : ' pages');
+    const first = await st.pdf.getPage(1);
+    const v1 = first.getViewport({ scale: 1 });
+    st.ratio = v1.height / v1.width;
+    const pagesEl = el.querySelector('#pages');
+    const scroller = el.querySelector('.pdf-scroll');
+    pagesEl.innerHTML = '';
+    for (let i = 1; i <= n; i++) {
+      const w = document.createElement('div');
+      w.className = 'page';
+      w.dataset.n = i;
+      w.setAttribute('role', 'img');
+      w.setAttribute('aria-label', `${d.label}, page ${i} of ${n}`);
+      w.innerHTML = `<canvas></canvas><span class="pnum">${i}</span>`;
+      pagesEl.appendChild(w);
+      st.pages.push(w);
+    }
+
+    const baseWidth = () => Math.min(scroller.clientWidth - 16, 820);
+    const layout = () => {
+      const w = Math.round(baseWidth() * st.zoom);
+      pagesEl.style.width = st.zoom > 1 ? w + 16 + 'px' : '';
+      st.pages.forEach((p) => {
+        const r = p.dataset.ratio ? +p.dataset.ratio : st.ratio;
+        p.style.width = w + 'px';
+        p.style.height = Math.round(w * r) + 'px';
+      });
+    };
+    const release = (p) => { const c = p.querySelector('canvas'); c.width = 0; c.height = 0; p.dataset.rendered = ''; };
+    const draw = async (p) => {
+      const key = String(st.zoom) + ':' + p.style.width;
+      if (p.dataset.rendered === key || p.dataset.busy) return;
+      p.dataset.busy = '1';
+      try {
+        const page = await st.pdf.getPage(+p.dataset.n);
+        if (st.dead) return;
+        const vp1 = page.getViewport({ scale: 1 });
+        p.dataset.ratio = vp1.height / vp1.width;
+        const cssW = parseFloat(p.style.width);
+        p.style.height = Math.round(cssW * p.dataset.ratio) + 'px';
+        const dpr = Math.min(window.devicePixelRatio || 1, st.zoom > 1.5 ? 2 : 2.5);
+        const vp = page.getViewport({ scale: (cssW / vp1.width) * dpr });
+        const c = p.querySelector('canvas');
+        c.width = Math.floor(vp.width);
+        c.height = Math.floor(vp.height);
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        p.dataset.rendered = key;
+      } catch (e) { /* page render failed; leave blank */ }
+      finally { delete p.dataset.busy; }
+    };
+    layout();
+    // Render pages near the screen; free the far ones so phones don't run out of memory.
+    st.observer = new IntersectionObserver((entries) => {
+      entries.forEach((en) => (en.isIntersecting ? draw(en.target) : release(en.target)));
+    }, { rootMargin: '1500px 0px' });
+    st.pages.forEach((p) => st.observer.observe(p));
+
+    const rezoom = (z) => {
+      st.zoom = Math.max(1, Math.min(3, z));
+      layout();
+      st.pages.forEach((p) => {
+        const r = p.getBoundingClientRect();
+        if (r.bottom > -1500 && r.top < innerHeight + 1500) draw(p); else release(p);
+      });
+    };
+    el.querySelector('#zIn').onclick = () => rezoom(st.zoom + 0.5);
+    el.querySelector('#zOut').onclick = () => rezoom(st.zoom - 0.5);
+    let lastW = scroller.clientWidth, t;
+    st.onResize = () => { clearTimeout(t); t = setTimeout(() => { if (scroller.clientWidth !== lastW) { lastW = scroller.clientWidth; rezoom(st.zoom); } }, 200); };
+    window.addEventListener('resize', st.onResize);
+  }
+})();
+</script>
+</body>
+</html>
