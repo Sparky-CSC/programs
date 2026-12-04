@@ -66,10 +66,30 @@
   /** Does this event belong on this reusable code? (ticked by hand, or matches the code's venue/department rule) */
   DPS.tagMatches = (data, tag, ev) => {
     if ((tag.events || []).includes(ev.id)) return true;
-    if (!tag.venueId && !tag.deptId) return false;
+    if (!tag.venueId && !tag.deptId && !tag.typeId) return false;
     if (tag.venueId && ev.venueId !== tag.venueId) return false;
     if (tag.deptId && ev.deptId !== tag.deptId) return false;
+    if (tag.typeId && ev.typeId !== tag.typeId) return false;
     return true;
+  };
+  DPS.typeName = (data, ev) => ((ev && ev.typeId && (data.types || []).find((x) => x.id === ev.typeId)) || {}).name || '';
+
+  /** Icon for an event: its own, else its event type's, else its department's. An emoji or an uploaded file path. */
+  DPS.iconFor = (data, ev) => {
+    const t = ev && (data.types || []).find((x) => x.id === ev.typeId);
+    const d = ev && (data.depts || []).find((x) => x.id === ev.deptId);
+    return (ev && ev.icon) || (t && t.icon) || (d && d.icon) || '🎭';
+  };
+  /** Icon for a reusable code: its event type's, else its department's. */
+  DPS.tagIcon = (data, tag) => {
+    const t = (data.types || []).find((x) => x.id === tag.typeId);
+    const d = (data.depts || []).find((x) => x.id === tag.deptId);
+    return (tag.icon) || (t && t.icon) || (d && d.icon) || '🎭';
+  };
+  DPS.iconHtml = (icon, alt = '') => {
+    const p = DPS.fileUrl(icon);
+    if (p) return `<img class="ico-img" src="${DPS.esc(p)}" alt="${DPS.esc(alt)}">`;
+    return `<span class="ico-emoji" aria-hidden="true">${DPS.esc(Array.from(String(icon || '🎭')).slice(0, 4).join(''))}</span>`;
   };
   DPS.tagDept = (data, t) => DPS.deptName(data, t.deptId) || t.dept || data.settings.orgName || '';
 
@@ -97,6 +117,7 @@
       tags: Array.isArray(d.tags) ? d.tags : [],
       venues: Array.isArray(d.venues) ? d.venues : [],
       depts: Array.isArray(d.depts) ? d.depts : [],
+      types: Array.isArray(d.types) ? d.types : [],
     };
   };
 

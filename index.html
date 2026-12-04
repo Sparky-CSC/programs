@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#110f13">
 <title>Digital Programs</title>
-<link rel="stylesheet" href="assets/base.css?v=20261204d">
+<link rel="stylesheet" href="assets/base.css?v=20261204e">
 <style>
   body { min-height: 100vh; display: flex; flex-direction: column; }
   .site {
@@ -34,6 +34,9 @@
   .card p { margin: 0; color: var(--dim); font-size: .88rem; }
   .empty { text-align: center; color: var(--dim); padding: 56px 20px; }
   .empty .big { font-size: 2.6rem; }
+  .card .thumb .ico-img { width: 72%; height: 72%; object-fit: contain; }
+  .hero-ico { font-size: 3rem; line-height: 1; margin-bottom: 6px; }
+  .hero-ico .ico-img { width: 84px; height: 84px; object-fit: contain; }
 
   /* Event page */
   .event { --ev: var(--accent); }
@@ -92,7 +95,7 @@
 <main id="app"><div class="loading">Loading…</div></main>
 <footer id="footer"></footer>
 
-<script src="assets/common.js?v=20261204d"></script>
+<script src="assets/common.js?v=20261204e"></script>
 <script>
 (() => {
   const { esc, safeUrl, safeColor, availability } = DPS;
@@ -162,11 +165,11 @@
       const a = availability(ev);
       const opens = a.from ? 'Program opens ' + DPS.fmtWhen(a.from, DPS.hasTime(ev.showFrom)) : '';
       return `<div class="card" style="--ev:${color};opacity:.8">
-      <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : '🎭'}</div>
+      <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : DPS.iconHtml(DPS.iconFor(data, ev))}</div>
       <div><h2>${esc(ev.title)}</h2>${meta ? `<p>${meta}</p>` : ''}${opens ? `<p>${esc(opens)}</p>` : ''}</div></div>`;
     }
     return `<a class="card" style="--ev:${color}" href="?e=${encodeURIComponent(ev.slug)}">
-      <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : '🎭'}</div>
+      <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : DPS.iconHtml(DPS.iconFor(data, ev))}</div>
       <div><h2>${esc(ev.title)}</h2>${ev.subtitle ? `<p>${esc(ev.subtitle)}</p>` : ''}${meta ? `<p>${meta}</p>` : ''}</div>
     </a>`;
   }
@@ -227,7 +230,7 @@
       ${isPreview ? `<div class="preview-banner">Preview only — patrons can’t see this yet (${esc({ upcoming: 'scheduled', closed: 'closed', draft: 'draft' }[availability(ev).reason] || 'hidden')}).</div>` : ''}
       <article class="event" style="--ev:${color}">
         <div class="hero ${cover ? 'has-cover' : ''}">
-          ${cover ? `<img class="cover" src="${esc(cover)}" alt="">` : ''}
+          ${cover ? `<img class="cover" src="${esc(cover)}" alt="">` : `<div class="hero-ico">${DPS.iconHtml(DPS.iconFor(data, ev))}</div>`}
           ${ev.kicker ? `<div class="kicker">${esc(ev.kicker)}</div>` : ''}
           <h1>${esc(ev.title)}</h1>
           ${ev.subtitle ? `<p class="sub">${esc(ev.subtitle)}</p>` : ''}

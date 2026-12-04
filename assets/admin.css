@@ -100,6 +100,16 @@ legend { padding: 0 6px; color: var(--dim); font-size: .82rem; text-transform: u
 .lrow { margin-bottom: 6px; }
 .lrow input { max-width: 420px; }
 .dirty.saved { color: var(--dim); }
+.grid4 { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 12px; }
+@media (max-width: 860px) { .grid4 { grid-template-columns: 1fr 1fr; } }
+.ico-btn { width: 44px; height: 44px; flex: none; padding: 0; font-size: 1.5rem; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; }
+.ico-btn:hover { border-color: var(--accent); }
+.ico-btn .ico-img, .ev .thumb .ico-img { max-width: 72%; max-height: 72%; object-fit: contain; }
+.ev .thumb .ico-emoji { font-size: 1.6rem; }
+.ico-pop { position: fixed; z-index: 300; width: 320px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.ico-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.ico-grid button { font-size: 1.3rem; height: 34px; border: 1px solid transparent; background: none; border-radius: 6px; cursor: pointer; }
+.ico-grid button:hover { border-color: var(--accent); background: var(--surface-2); }
 @media (max-width: 640px) { .grid3 { grid-template-columns: 1fr; } }
 
 /* users */

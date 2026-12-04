@@ -177,6 +177,14 @@
       if (t.dept && !t.deptId) { t.deptId = idFor(d.depts, t.dept, 'dept'); changed = true; }
       if ('dept' in t) { delete t.dept; changed = true; }
     });
+    if (!d.types.length) {
+      d.types.push({ id: 'theatre-performance', name: 'Theatre Performance', icon: '🎭' },
+        { id: 'concert', name: 'Concert', icon: '🎵' }, { id: 'lecture', name: 'Lecture', icon: '🎓' });
+      changed = true;
+    }
+    d.depts.forEach((x) => {
+      if (!('icon' in x)) { x.icon = /music|choir|band/i.test(x.name) ? '🎵' : /theat|drama/i.test(x.name) ? '🎭' : ''; changed = true; }
+    });
     return changed;
   }
 
@@ -324,9 +332,9 @@
         const cover = fileUrl(ev.cover);
         const docs = (ev.docs || []).map((d) => esc(d.label)).join(', ');
         return `<div class="ev" style="--ev:${safeColor(ev.accent, safeColor(data.settings.accent))}">
-          <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : '🎭'}</div>
+          <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : DPS.iconHtml(DPS.iconFor(data, ev))}</div>
           <div><h3>${esc(ev.title)} <span class="badge ${cls}">${esc(label)}</span></h3>
-            <div class="sub">${esc([DPS.deptFor(data, ev), ev.dates, DPS.venueName(data, ev)].filter(Boolean).join(' · ') || '—')}</div>
+            <div class="sub">${esc([DPS.typeName(data, ev), DPS.deptFor(data, ev), ev.dates, DPS.venueName(data, ev)].filter(Boolean).join(' · ') || '—')}</div>
             <div class="sub">${docs ? '📄 ' + docs : '<span class="warn-text">No documents yet</span>'}</div>
             <div class="sub">🕑 ${esc(windowText(ev))}${codesOf(ev).length ? ' · 🔁 ' + codesOf(ev).map((t) => esc(t.name)).join(', ') : ''}</div></div>
           <div class="acts">
@@ -380,7 +388,7 @@
     const start = new Date(); start.setMinutes(0, 0, 0);
     const end = new Date(start.getTime() + 14 * 864e5); end.setHours(23, 59, 0, 0);
     const base = ev ? JSON.parse(JSON.stringify(ev)) : {
-      id: uid('e'), title: '', slug: '', subtitle: '', kicker: '', deptId: '', venueId: '', dates: '',
+      id: uid('e'), title: '', slug: '', subtitle: '', kicker: '', deptId: '', venueId: '', typeId: '', icon: '', dates: '',
       showFrom: start.toISOString(), showUntil: end.toISOString(), status: 'draft',
       accent: safeColor(data.settings.accent), cover: '', docs: [], oldSlugs: [],
     };
@@ -400,6 +408,8 @@
         <div class="grid2">
           <label class="span2">Title *<input id="fTitle" value="${esc(e.title)}" placeholder="Seven Brides for Seven Brothers"></label>
           <label>Department<select id="fDept">${pick(data.depts, e.deptId, '— none —')}<option value="__new">＋ Add a department…</option></select></label>
+          <label>Event type<select id="fType">${pick(data.types, e.typeId, '— none —')}<option value="__new">＋ Add a type…</option></select></label>
+          <label class="span2">Icon<span class="row"><button type="button" class="ico-btn" id="fIcon" aria-label="Choose icon"></button><span class="hint" id="fIconHint" style="margin:0"></span></span></label>
           <label>Small heading above title<input id="fKicker" value="${esc(e.kicker)}" placeholder="C-SC Theatre presents"></label>
           <label>Subtitle<input id="fSubtitle" value="${esc(e.subtitle)}" placeholder="A musical in two acts"></label>
           <label>Dates (as shown)<input id="fDates" value="${esc(e.dates)}" placeholder="Feb 19–22, 2027"></label>
@@ -471,7 +481,15 @@
       }
       e[key] = v;
       paintCodes();
+      paintIcon();
     });
+    const paintIcon = () => {
+      $('#fIcon').innerHTML = DPS.iconHtml(DPS.iconFor(data, e));
+      $('#fIconHint').textContent = e.icon ? 'Chosen for this event — click to change' : 'Automatic — from its event type or department. Click to choose or upload your own.';
+    };
+    paintIcon();
+    $('#fIcon').onclick = () => openIconPicker($('#fIcon'), { allowAuto: true, onPick: (v) => { e.icon = v; paintIcon(); } });
+    listSelect('#fType', 'typeId', data.types, 'event type');
     listSelect('#fDept', 'deptId', data.depts, 'department');
     listSelect('#fVenue', 'venueId', data.venues, 'venue');
     $('#fFrom').addEventListener('input', () => (e.showFrom = fromLocalInput($('#fFrom').value)));
@@ -494,7 +512,7 @@
       const name = $('#newCodeName').value.trim();
       if (!name) return;
       const id = uniqueCodeId(name);
-      ed.newCodes.push({ id, name, deptId: '', venueId: '', events: [] });
+      ed.newCodes.push({ id, name, deptId: '', venueId: '', typeId: '', events: [] });
       ed.codes.add(id);
       $('#newCodeName').value = '';
       paintCodes();
@@ -545,8 +563,8 @@
     const all = [...data.tags, ...ed.newCodes];
     $('#codeList').innerHTML = all.length
       ? all.map((t) => {
-          const auto = (t.venueId || t.deptId) && DPS.tagMatches(data, { ...t, events: [] }, ed.ev);
-          return `<label title="${auto ? 'Included automatically by its department/venue' : ''}"><input type="checkbox" value="${esc(t.id)}" ${auto || ed.codes.has(t.id) ? 'checked' : ''} ${auto ? 'disabled' : ''}> ${esc(t.name)}${auto ? ' <span class="hint" style="margin:0">(automatic)</span>' : ''}</label>`;
+          const auto = (t.venueId || t.deptId || t.typeId) && DPS.tagMatches(data, { ...t, events: [] }, ed.ev);
+          return `<label title="${auto ? 'Included automatically by its department/venue/type' : ''}"><input type="checkbox" value="${esc(t.id)}" ${auto || ed.codes.has(t.id) ? 'checked' : ''} ${auto ? 'disabled' : ''}> ${esc(t.name)}${auto ? ' <span class="hint" style="margin:0">(automatic)</span>' : ''}</label>`;
         }).join('')
       : '<span class="hint">No reusable codes yet — add one below.</span>';
     $$('#codeList input').forEach((cb) => (cb.onchange = () => (cb.checked ? ed.codes.add(cb.value) : ed.codes.delete(cb.value))));
@@ -632,35 +650,37 @@
       return u.length ? `Nothing live · next: <b>${esc(u[0].title)}</b> at ${esc(fmtShort(availability(u[0]).from))}` : 'Nothing live or scheduled';
     };
     $('#view').innerHTML = `
-      <div class="toolbar"><p class="muted" style="margin:0;max-width:680px">Print a <b>reusable code</b> once and keep using it. Set a code to a <b>department</b> (e.g. every Music event), a <b>venue</b> (e.g. everything in the PAC lobby), or both — new events land on the right signs by themselves. Tick extra events by hand if you need to. Each program's open/expire times decide what a scan shows right now.</p>
+      <div class="toolbar"><p class="muted" style="margin:0;max-width:680px">Print a <b>reusable code</b> once and keep using it. Set a code to a <b>department</b> (e.g. every Music event), a <b>venue</b> (e.g. everything in the PAC lobby), an <b>event type</b> (e.g. every Lecture), or any mix — new events land on the right signs by themselves. Tick extra events by hand if you need to. Each program's open/expire times decide what a scan shows right now.</p>
         <button class="btn primary" id="newSt">＋ New code</button></div>
       ${data.tags.length ? `<div class="st-list">${data.tags.map((t, i) => {
-        const rule = t.venueId || t.deptId;
+        const rule = t.venueId || t.deptId || t.typeId;
         const auto = rule ? data.events.filter((ev) => DPS.tagMatches(data, { ...t, events: [] }, ev)) : [];
         const autoIds = new Set(auto.map((ev) => ev.id));
         const others = data.events.filter((ev) => !autoIds.has(ev.id));
         return `
         <div class="st"><div class="st-head">
-          <div class="grid3" style="flex:1;margin:0">
+          <div class="grid4" style="flex:1;margin:0">
             <label>Name<input data-tn="${i}" value="${esc(t.name)}"></label>
             <label>Department<select data-tdept="${i}">${opt(data.depts, t.deptId, 'Any department')}</select></label>
             <label>Venue<select data-tven="${i}">${opt(data.venues, t.venueId, 'Any venue')}</select></label>
+            <label>Event type<select data-ttype="${i}">${opt(data.types, t.typeId, 'Any type')}</select></label>
           </div>
           <div class="row"><button class="btn sm primary" data-tq="${i}">Sign / QR / NFC</button><a class="btn sm" href="${esc(stationUrl(t))}" target="_blank" rel="noopener">Open ↗</a>
           <button class="btn sm danger" data-td="${i}">Delete</button></div></div>
           <p class="hint" style="margin:0 0 6px">${esc(stationUrl(t))} · ${nowText(t)}</p>
-          <p class="hint" style="margin:0 0 8px">${rule ? `Included automatically (${auto.length}): ${auto.map((ev) => esc(ev.title) + (isLive(ev) ? ' <span class="badge live">live</span>' : '')).join(', ') || 'none yet'}` : 'No department or venue chosen — only the events ticked below are on this code.'}</p>
+          <p class="hint" style="margin:0 0 8px">${rule ? `Included automatically (${auto.length}): ${auto.map((ev) => esc(ev.title) + (isLive(ev) ? ' <span class="badge live">live</span>' : '')).join(', ') || 'none yet'}` : 'No department, venue or type chosen — only the events ticked below are on this code.'}</p>
           <div class="st-evs">${others.length ? `<span class="hint" style="margin:0;width:100%">${rule ? 'Also include:' : 'Events on this code:'}</span>` + others.map((ev) => `<label><input type="checkbox" data-te="${i}" value="${esc(ev.id)}" ${(t.events || []).includes(ev.id) ? 'checked' : ''}> ${esc(ev.title)} ${isLive(ev) ? '<span class="badge live">live</span>' : ''}</label>`).join('') : (data.events.length ? '' : '<span class="muted">Create events first.</span>')}</div>
         </div>`; }).join('')}</div>` : `<div class="empty-box">No reusable codes yet. Make one per department (Theatre, Music) or per place (Lobby, Box Office).</div>`}`;
     $('#newSt').onclick = () => {
       const name = prompt('Name for this reusable code (e.g. Music Concerts, PAC Lobby):', '');
       if (!name || !name.trim()) return;
-      data.tags.push({ id: uniqueCodeId(name), name: name.trim(), deptId: '', venueId: '', events: [] });
+      data.tags.push({ id: uniqueCodeId(name), name: name.trim(), deptId: '', venueId: '', typeId: '', events: [] });
       setDirty(true); renderStations();
     };
     $$('[data-tn]').forEach((inp) => inp.addEventListener('input', () => { data.tags[+inp.dataset.tn].name = inp.value; setDirty(true); }));
     $$('[data-tdept]').forEach((s) => (s.onchange = () => { data.tags[+s.dataset.tdept].deptId = s.value; setDirty(true); renderStations(); }));
     $$('[data-tven]').forEach((s) => (s.onchange = () => { data.tags[+s.dataset.tven].venueId = s.value; setDirty(true); renderStations(); }));
+    $$('[data-ttype]').forEach((s) => (s.onchange = () => { data.tags[+s.dataset.ttype].typeId = s.value; setDirty(true); renderStations(); }));
     $$('[data-te]').forEach((cb) => (cb.onchange = () => {
       const t = data.tags[+cb.dataset.te];
       const shown = $$(`[data-te="${cb.dataset.te}"]`).map((c) => c.value);
@@ -675,28 +695,68 @@
     }));
   }
 
+  /* ---------------- icon picker ---------------- */
+  const ICONS = ['🎭', '🎵', '🎶', '🎼', '🎻', '🎹', '🎺', '🎷', '🥁', '🎸', '🎤', '🎙️', '🩰', '💃', '🎬', '🎞️',
+    '🎨', '🖼️', '📚', '🎓', '🗣️', '🔬', '🏛️', '🎟️', '⭐', '✨', '🎉', '🥂', '🕯️', '🎄', '🧸', '🎪',
+    '😂', '👻', '🏆', '📣', '📅', '🙏', '🌹', '🎃'];
+  function openIconPicker(anchor, { allowAuto, onPick }) {
+    closeIconPicker();
+    const host = anchor.closest('dialog[open]') || document.body;
+    const pop = document.createElement('div');
+    pop.className = 'ico-pop'; pop.id = 'icoPop';
+    pop.innerHTML = `<div class="ico-grid">${ICONS.map((i) => `<button type="button" data-ico="${i}">${i}</button>`).join('')}</div>
+      <div class="row" style="margin-top:8px">
+        <label class="btn sm" style="flex-direction:row">Upload image…<input type="file" accept="image/png,image/jpeg,image/webp" hidden id="icoFile"></label>
+        <button type="button" class="btn sm" data-ico="">${allowAuto ? 'Automatic' : 'None'}</button>
+        <input id="icoCustom" placeholder="type an emoji ↵" style="width:120px" maxlength="8">
+      </div><p class="hint" id="icoMsg" style="margin:6px 0 0">PNG/JPG/WebP up to 1 MB; square works best.</p>`;
+    host.appendChild(pop);
+    const r = anchor.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 330)) + 'px';
+    pop.style.top = (r.bottom + 270 > innerHeight ? Math.max(8, r.top - 270) : r.bottom + 6) + 'px';
+    $$('[data-ico]', pop).forEach((b) => (b.onclick = () => { onPick(b.dataset.ico); closeIconPicker(); }));
+    $('#icoCustom', pop).onkeydown = (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); const v = ev.target.value.trim(); if (v) { onPick(v); closeIconPicker(); } }
+    };
+    $('#icoFile', pop).onchange = async (ev) => {
+      const f = ev.target.files[0];
+      if (!f) return;
+      if (f.size > 1024 * 1024) { $('#icoMsg', pop).textContent = 'Keep icons under 1 MB.'; return; }
+      try { $('#icoMsg', pop).textContent = 'Uploading…'; const p = await uploadBlob('icons', f, f.name); onPick(p); closeIconPicker(); }
+      catch (err) { $('#icoMsg', pop).textContent = err.message; }
+    };
+    setTimeout(() => document.addEventListener('mousedown', iconOutside, true));
+  }
+  function iconOutside(ev) { const p = $('#icoPop'); if (p && !p.contains(ev.target)) closeIconPicker(); }
+  function closeIconPicker() { const p = $('#icoPop'); if (p) p.remove(); document.removeEventListener('mousedown', iconOutside, true); }
+
   /* ---------------- venues & departments ---------------- */
   function renderLists() {
     const used = (key, id) => data.events.filter((e) => e[key] === id).length + data.tags.filter((t) => t[key] === id).length;
-    const listOf = (key) => (key === 'venueId' ? data.venues : data.depts);
-    const block = (title, key, hint, ph) => {
+    const listOf = (key) => (key === 'venueId' ? data.venues : key === 'typeId' ? data.types : data.depts);
+    const block = (title, key, hint, ph, withIcon) => {
       const list = listOf(key);
       return `<div class="panel"><strong>${title}</strong><p class="hint">${hint}</p>
-        ${list.length ? list.map((x, i) => `<div class="row lrow"><input data-l="${key}" data-i="${i}" value="${esc(x.name)}" aria-label="${title} name">
+        ${list.length ? list.map((x, i) => `<div class="row lrow">${withIcon ? `<button type="button" class="ico-btn" data-lico="${key}" data-i="${i}" title="Choose icon">${x.icon ? DPS.iconHtml(x.icon) : '<span class="hint" style="margin:0;font-size:.7rem">Icon</span>'}</button>` : ''}<input data-l="${key}" data-i="${i}" value="${esc(x.name)}" aria-label="${title} name">
           <span class="hint" style="margin:0;min-width:70px">${used(key, x.id)} in use</span>
           <button class="btn sm danger" data-ldel="${key}" data-i="${i}">Remove</button></div>`).join('') : '<p class="hint">None yet.</p>'}
         <div class="row" style="margin-top:8px"><input id="new_${key}" placeholder="${ph}" style="max-width:420px"><button class="btn sm primary" data-ladd="${key}">＋ Add</button></div></div>`;
     };
     $('#view').innerHTML =
-      block('Venues', 'venueId', 'Choose a venue on each event. A reusable QR code can include every event at a venue automatically.', 'e.g. Robert W. Brown Performing Arts Center — Studio') +
-      block('Departments', 'deptId', 'Choose a department on each event. It prints on signs and shows on the program page, and a reusable QR code can include every event in a department automatically.', 'e.g. Culver-Stockton College Music');
+      block('Event types', 'typeId', 'Choose a type on each event. Its icon is used unless the event has its own, and a reusable QR code can include every event of a type automatically.', 'e.g. Recital, Dance Concert, Film Screening', true) +
+      block('Departments', 'deptId', 'Choose a department on each event. It prints on signs and shows on the program page; its icon is the fallback when the event type has none. A reusable QR code can include every event in a department automatically.', 'e.g. Culver-Stockton College Music', true) +
+      block('Venues', 'venueId', 'Choose a venue on each event. A reusable QR code can include every event at a venue automatically.', 'e.g. Robert W. Brown Performing Arts Center — Studio');
+    $$('[data-lico]').forEach((b) => (b.onclick = () => {
+      const x = listOf(b.dataset.lico)[+b.dataset.i];
+      openIconPicker(b, { allowAuto: false, onPick: (v) => { x.icon = v; setDirty(true); renderLists(); } });
+    }));
     $$('[data-l]').forEach((inp) => inp.addEventListener('input', () => { listOf(inp.dataset.l)[+inp.dataset.i].name = inp.value; setDirty(true); }));
     $$('[data-ladd]').forEach((b) => (b.onclick = () => {
       const key = b.dataset.ladd, list = listOf(key), inp = $('#new_' + key);
       const name = inp.value.trim();
       if (!name) return;
       if (list.some((x) => x.name.toLowerCase() === name.toLowerCase())) return toast('That one is already on the list.', true);
-      list.push({ id: uniqueListId(list, name, key === 'venueId' ? 'venue' : 'dept'), name });
+      list.push({ id: uniqueListId(list, name, key === 'venueId' ? 'venue' : key === 'typeId' ? 'type' : 'dept'), name, ...(key === 'venueId' ? {} : { icon: '' }) });
       setDirty(true); renderLists();
     }));
     $$('[data-ldel]').forEach((b) => (b.onclick = () => {
@@ -792,13 +852,13 @@
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${px}" height="${px}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
   }
   const TAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2" stroke-linecap="round"><path d="M6 8.5a5 5 0 0 1 0 7"/><path d="M9.5 6a9 9 0 0 1 0 12"/><path d="M13 3.5a13 13 0 0 1 0 17"/></svg>';
-  const PARTS = { dept: 'Department', title: 'Title', sub: 'Subtitle', qr: 'QR code', call: 'Instruction line', tap: 'NFC “tap here” target', url: 'Web address' };
+  const PARTS = { icon: 'Icon', dept: 'Department', title: 'Title', sub: 'Subtitle', qr: 'QR code', call: 'Instruction line', tap: 'NFC “tap here” target', url: 'Web address' };
 
   function defaultDesign(kind, obj) {
     return {
       layout: 'sign', copies: 1, align: 'center', valign: 'center', qrSize: 'large', font: 'serif',
-      order: ['dept', 'title', 'sub', 'qr', 'call', 'tap', 'url'],
-      show: { dept: true, title: true, sub: true, qr: true, call: true, tap: true, url: false },
+      order: ['icon', 'dept', 'title', 'sub', 'qr', 'call', 'tap', 'url'],
+      show: { icon: false, dept: true, title: true, sub: true, qr: true, call: true, tap: true, url: false },
       text: {
         dept: '', // blank = follow the code/event department
         title: '', // blank = follow the name/title
@@ -810,7 +870,9 @@
   }
   function designFor(kind, obj) {
     const d = defaultDesign(kind, obj), s = obj.design || {};
-    return { ...d, ...s, show: { ...d.show, ...(s.show || {}) }, text: { ...d.text, ...(s.text || {}) }, order: Array.isArray(s.order) && s.order.length === d.order.length ? s.order.slice() : d.order };
+    const saved = Array.isArray(s.order) ? s.order.filter((k) => d.order.includes(k)) : [];
+    const order = saved.length ? [...saved, ...d.order.filter((k) => !saved.includes(k))] : d.order;
+    return { ...d, ...s, show: { ...d.show, ...(s.show || {}) }, text: { ...d.text, ...(s.text || {}) }, order };
   }
   const deptOf = (kind, obj) => (kind === 'tag' ? DPS.tagDept(data, obj) : DPS.deptFor(data, obj));
 
@@ -826,6 +888,7 @@
     const part = (k) => {
       if (!dz.show[k]) return '';
       if (k === 'qr') return `<div class="q" style="width:${qrIn}in">${qrSvg(ctx.url, 600)}</div>`;
+      if (k === 'icon') return `<div class="icon">${DPS.iconHtml(ctx.icon)}</div>`;
       const t = textOf(k);
       if (!t && k !== 'tap') return '';
       if (k === 'tap') return `<div class="nfc"><span class="tap">${TAP_ICON}</span>${t ? `<span>${esc(t)}</span>` : ''}</div>`;
@@ -857,7 +920,9 @@
       .nfc { display: flex; align-items: center; gap: .1in; font: 600 ${sz(16, 10, 7)}pt system-ui, sans-serif; color: #222; }
       .tap { display: grid; place-items: center; flex: none; width: ${sz(1.1, 0.6, 0.35)}in; height: ${sz(1.1, 0.6, 0.35)}in; border: 2px dashed #333; border-radius: 50%; }
       .tap svg { width: 60%; height: 60%; }
-      .url { font: ${sz(12, 8, 7)}pt ui-monospace, monospace; color: #666; }`;
+      .url { font: ${sz(12, 8, 7)}pt ui-monospace, monospace; color: #666; }
+      .icon { font-size: ${sz(60, 34, 18)}pt; line-height: 1; }
+      .icon img { width: ${sz(1.3, 0.8, 0.45)}in; height: ${sz(1.3, 0.8, 0.45)}in; object-fit: contain; display: block; }`;
     const sheets = Array.from({ length: forPrint ? dz.copies : 1 }, () => `<div class="sheet">${cells}</div>`).join('');
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(ctx.title)} — sign</title><style>${css}</style></head><body>${sheets}${forPrint ? '<script>onload=()=>setTimeout(()=>print(),300)<\/script>' : ''}</body></html>`;
   }
@@ -866,7 +931,7 @@
     const url = kind === 'tag' ? stationUrl(obj) : eventUrl(obj);
     const name = kind === 'tag' ? obj.name : obj.title;
     const dz = designFor(kind, obj);
-    const ctx = () => ({ url, title: kind === 'tag' ? obj.name : obj.title, dept: deptOf(kind, obj) });
+    const ctx = () => ({ url, title: kind === 'tag' ? obj.name : obj.title, dept: deptOf(kind, obj), icon: kind === 'tag' ? DPS.tagIcon(data, obj) : DPS.iconFor(data, obj) });
     const nfc = 'NDEFReader' in window;
     $('#qrTitle').textContent = 'Sign, QR & NFC — ' + name;
     $('#qrBody').innerHTML = `
@@ -926,7 +991,7 @@
         <div class="part">
           <input type="checkbox" data-show="${k}" ${dz.show[k] ? 'checked' : ''} aria-label="Show ${esc(PARTS[k])}">
           <span class="pname">${esc(PARTS[k])}</span>
-          ${k === 'qr' ? '<span class="hint" style="margin:0">—</span>' : k === 'url' ? `<span class="hint" style="margin:0">${esc(url.replace(/^https:\/\//, ''))}</span>`
+          ${k === 'qr' ? '<span class="hint" style="margin:0">—</span>' : k === 'icon' ? `<span class="hint" style="margin:0">${DPS.iconHtml(ctx().icon)} from the ${kind === 'tag' ? 'code’s type/department' : 'event'}</span>` : k === 'url' ? `<span class="hint" style="margin:0">${esc(url.replace(/^https:\/\//, ''))}</span>`
             : `<input data-text="${k}" value="${esc(dz.text[k] || '')}" placeholder="${esc(k === 'dept' ? c.dept : k === 'title' ? c.title : '')}">`}
           <button class="btn sm" data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
           <button class="btn sm" data-down="${i}" ${i === dz.order.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
