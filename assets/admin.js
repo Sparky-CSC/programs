@@ -204,9 +204,23 @@
   function statusOf(ev) {
     const a = availability(ev);
     if (a.live) return ['live', 'Live now'];
-    if (a.reason === 'upcoming') return ['sched', 'Opens ' + a.from.toLocaleDateString()];
-    if (a.reason === 'closed') return ['closed', ev.status === 'archived' ? 'Archived' : 'Closed'];
+    if (a.reason === 'upcoming') return ['sched', 'Opens ' + (DPS.hasTime(ev.showFrom) ? fmtShort(a.from) : a.from.toLocaleDateString())];
+    if (a.reason === 'closed') return ['closed', ev.status === 'archived' ? 'Archived' : 'Expired'];
     return ['draft', 'Draft'];
+  }
+  const fmtShort = (d) => d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  // <input type="datetime-local"> works in the browser's local time; we store an exact instant (ISO).
+  const pad = (n) => String(n).padStart(2, '0');
+  const toLocalInput = (s, endOfDay) => {
+    const d = DPS.parseDay(s, endOfDay);
+    return d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
+  };
+  const fromLocalInput = (v) => (v ? new Date(v).toISOString() : '');
+  const codesOf = (ev) => data.tags.filter((t) => (t.events || []).includes(ev.id));
+  function windowText(ev) {
+    const f = DPS.parseDay(ev.showFrom), u = DPS.parseDay(ev.showUntil, true);
+    if (!f && !u) return 'No time limit';
+    return (f ? fmtShort(f) : 'now') + ' → ' + (u ? fmtShort(u) : 'no end');
   }
   const eventUrl = (ev) => siteBase() + '?e=' + encodeURIComponent(ev.slug);
   const stationUrl = (t) => siteBase() + '?t=' + encodeURIComponent(t.id);
@@ -239,7 +253,8 @@
           <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : '🎭'}</div>
           <div><h3>${esc(ev.title)} <span class="badge ${cls}">${esc(label)}</span></h3>
             <div class="sub">${esc([ev.dates, ev.venue].filter(Boolean).join(' · ') || '—')}</div>
-            <div class="sub">${docs ? '📄 ' + docs : '<span class="warn-text">No documents yet</span>'}</div></div>
+            <div class="sub">${docs ? '📄 ' + docs : '<span class="warn-text">No documents yet</span>'}</div>
+            <div class="sub">🕑 ${esc(windowText(ev))}${codesOf(ev).length ? ' · 🔁 ' + codesOf(ev).map((t) => esc(t.name)).join(', ') : ''}</div></div>
           <div class="acts">
             <button class="btn sm" data-act="edit" data-id="${esc(ev.id)}">Edit</button>
             <button class="btn sm" data-act="qr" data-id="${esc(ev.id)}">QR / NFC</button>
@@ -259,7 +274,9 @@
       if (b.dataset.act === 'dup') {
         const copy = JSON.parse(JSON.stringify(ev));
         Object.assign(copy, { id: uid('e'), title: ev.title + ' (copy)', slug: uniqueSlug(slugify(ev.title + '-copy')), status: 'draft', docs: [], cover: '', oldSlugs: [] });
-        data.events.push(copy); setDirty(true); openEditor(copy);
+        data.events.push(copy);
+        codesOf(ev).forEach((t) => t.events.push(copy.id)); // the copy goes on the same reusable codes
+        setDirty(true); openEditor(copy);
       }
       if (b.dataset.act === 'del') {
         if (!confirm(`Delete “${ev.title}” and its uploaded files?\n\nIts QR codes will show “not found” plus the other current events. This happens when you publish.`)) return;
@@ -286,14 +303,14 @@
 
   function openEditor(ev) {
     const isNew = !ev;
-    const today = new Date();
-    const iso = (d) => d.toISOString().slice(0, 10);
+    const start = new Date(); start.setMinutes(0, 0, 0);
+    const end = new Date(start.getTime() + 14 * 864e5); end.setHours(23, 59, 0, 0);
     const base = ev ? JSON.parse(JSON.stringify(ev)) : {
       id: uid('e'), title: '', slug: '', subtitle: '', kicker: '', dates: '', venue: '',
-      showFrom: iso(today), showUntil: iso(new Date(today.getTime() + 14 * 864e5)), status: 'draft',
+      showFrom: start.toISOString(), showUntil: end.toISOString(), status: 'draft',
       accent: safeColor(data.settings.accent), cover: '', docs: [], oldSlugs: [],
     };
-    ed = { orig: ev, ev: base, isNew, uploaded: [], slugTouched: !!(ev && ev.slug) };
+    ed = { orig: ev, ev: base, isNew, uploaded: [], slugTouched: !!(ev && ev.slug), codes: new Set(ev ? codesOf(ev).map((t) => t.id) : []), newCodes: [] };
     $('#edTitle').textContent = isNew ? 'New event' : 'Edit event';
     $('#edMsg').textContent = '';
     paintEditor();
@@ -323,10 +340,19 @@
             <option value="live">Live — visible between the dates</option>
             <option value="archived">Archived — closed</option></select></label>
           <label>Accent color<input id="fAccent" type="color" value="${esc(safeColor(e.accent))}"></label>
-          <label>Show from<input id="fFrom" type="date" value="${esc(e.showFrom || '')}"></label>
-          <label>Show until (through end of day)<input id="fUntil" type="date" value="${esc(e.showUntil || '')}"></label>
+          <label>Program opens<input id="fFrom" type="datetime-local" value="${esc(toLocalInput(e.showFrom))}"></label>
+          <label>Program expires<input id="fUntil" type="datetime-local" value="${esc(toLocalInput(e.showUntil, true))}"></label>
         </div>
-        <p class="hint">Leave a date blank for no limit. Many events can be live at the same time; each has its own QR code.</p>
+        <div class="row" style="margin-top:8px"><span class="hint" style="margin:0">Expire:</span>
+          <button class="btn sm" data-exp="2">2 hrs after it opens</button>
+          <button class="btn sm" data-exp="eod">end of that day</button>
+          <button class="btn sm" data-exp="clear">never</button></div>
+        <p class="hint">Times are Central (this computer's clock). Leave “opens” blank to show it right away. Patrons who scan after it expires see the next program on the same code instead.</p>
+      </fieldset>
+      <fieldset><legend>Reusable QR codes &amp; NFC tags</legend>
+        <p class="hint" style="margin:0 0 8px">Tick the printed codes this program should appear on. While it's live, scanning that code opens it.</p>
+        <div class="st-evs" id="codeList"></div>
+        <div class="row" style="margin-top:8px"><input id="newCodeName" placeholder="New code, e.g. Dance Recitals" style="max-width:260px"><button class="btn sm" id="addCode">＋ Add code</button></div>
       </fieldset>
       <fieldset><legend>Documents</legend>
         <div class="docs" id="docList"></div>
@@ -352,7 +378,26 @@
     const bind = (id, key, fn) => $(id).addEventListener('input', () => { e[key] = $(id).value; fn && fn(); });
     bind('#fTitle', 'title', () => { if (!ed.slugTouched) { e.slug = slugify(e.title); $('#fSlug').value = e.slug; } slugHint(); });
     bind('#fSubtitle', 'subtitle'); bind('#fKicker', 'kicker'); bind('#fDates', 'dates'); bind('#fVenue', 'venue');
-    bind('#fFrom', 'showFrom'); bind('#fUntil', 'showUntil'); bind('#fAccent', 'accent');
+    bind('#fAccent', 'accent');
+    $('#fFrom').addEventListener('input', () => (e.showFrom = fromLocalInput($('#fFrom').value)));
+    $('#fUntil').addEventListener('input', () => (e.showUntil = fromLocalInput($('#fUntil').value)));
+    $$('[data-exp]').forEach((b) => (b.onclick = () => {
+      const f = DPS.parseDay(e.showFrom) || new Date();
+      if (b.dataset.exp === 'clear') e.showUntil = '';
+      else if (b.dataset.exp === '2') e.showUntil = new Date(f.getTime() + 2 * 36e5).toISOString();
+      else { const d = new Date(f); d.setHours(23, 59, 0, 0); e.showUntil = d.toISOString(); }
+      $('#fUntil').value = toLocalInput(e.showUntil, true);
+    }));
+    paintCodes();
+    $('#addCode').onclick = () => {
+      const name = $('#newCodeName').value.trim();
+      if (!name) return;
+      const id = uniqueCodeId(name);
+      ed.newCodes.push({ id, name, events: [] });
+      ed.codes.add(id);
+      $('#newCodeName').value = '';
+      paintCodes();
+    };
     $('#fStatus').onchange = () => (e.status = $('#fStatus').value);
     $('#fSlug').addEventListener('input', () => { ed.slugTouched = true; e.slug = slugify($('#fSlug').value); slugHint(); });
     $('#fSlug').addEventListener('change', () => ($('#fSlug').value = e.slug));
@@ -395,6 +440,19 @@
     };
     $('#coverRm').onclick = () => { e.cover = ''; paintCover(); };
   }
+  function uniqueCodeId(name) {
+    const b = slugify(name) || 'code';
+    let id = b, n = 2;
+    while (data.tags.some((t) => t.id === id) || (ed && ed.newCodes.some((t) => t.id === id))) id = b + '-' + n++;
+    return id;
+  }
+  function paintCodes() {
+    const all = [...data.tags, ...ed.newCodes];
+    $('#codeList').innerHTML = all.length
+      ? all.map((t) => `<label><input type="checkbox" value="${esc(t.id)}" ${ed.codes.has(t.id) ? 'checked' : ''}> ${esc(t.name)}</label>`).join('')
+      : '<span class="hint">No reusable codes yet — add one below.</span>';
+    $$('#codeList input').forEach((cb) => (cb.onchange = () => (cb.checked ? ed.codes.add(cb.value) : ed.codes.delete(cb.value))));
+  }
   const trackUploads = (d) => ed.uploaded.push(...[d.path, d.original, ...(d.pages || [])].filter(Boolean));
 
   function slugHint() {
@@ -436,7 +494,9 @@
       if (!e.title) { $('#edMsg').textContent = 'Give the event a title.'; return; }
       e.slug = slugify(e.slug || e.title) || 'event';
       if (data.events.some((x) => x.id !== e.id && (x.slug === e.slug || (x.oldSlugs || []).includes(e.slug)))) { $('#edMsg').textContent = 'That web address name is taken.'; return; }
-      if (e.showFrom && e.showUntil && e.showUntil < e.showFrom) { $('#edMsg').textContent = '“Show until” is before “Show from”.'; return; }
+      const fromD = DPS.parseDay(e.showFrom), untilD = DPS.parseDay(e.showUntil, true);
+      if (fromD && untilD && untilD <= fromD) { $('#edMsg').textContent = 'The program expires before it opens.'; return; }
+      if (untilD && untilD < new Date() && e.status === 'live' && !confirm('That expiration time has already passed, so patrons won’t see this program. Save anyway?')) return;
       const badLink = e.docs.find((d) => d.type === 'link' && !safeUrl(d.url));
       if (badLink) { $('#edMsg').textContent = `“${badLink.label}” needs a link starting with https://`; return; }
       e.docs.forEach((d) => (d.label = (d.label || '').trim() || 'Document'));
@@ -447,6 +507,12 @@
       const unused = ed.uploaded.filter((p) => !new Set(filesOf(e)).has(p));
       pendingDeletes.push(...unused);
       if (ed.orig) Object.assign(ed.orig, e); else data.events.push(e);
+      // reusable-code membership
+      data.tags.push(...ed.newCodes);
+      data.tags.forEach((t) => {
+        t.events = (t.events || []).filter((id) => id !== e.id);
+        if (ed.codes.has(t.id)) t.events.push(e.id);
+      });
       setDirty(true);
     } else if (ed.uploaded.length) {
       // discard files uploaded during a cancelled edit
@@ -465,23 +531,28 @@
   /* ---------------- stations (venue QR/NFC that point to whatever you assign) ---------------- */
   function renderStations() {
     const live = (id) => { const ev = data.events.find((e) => e.id === id); return ev && availability(ev).live; };
+    const nowText = (t) => {
+      const { live: l, upcoming: u } = DPS.tagEvents(data, t);
+      if (l.length === 1) return `Opens now: <b>${esc(l[0].title)}</b>`;
+      if (l.length > 1) return `Opens now: a menu of ${l.length} programs`;
+      return u.length ? `Nothing live · next: <b>${esc(u[0].title)}</b> at ${esc(fmtShort(availability(u[0]).from))}` : 'Nothing live or scheduled';
+    };
     $('#view').innerHTML = `
-      <div class="toolbar"><p class="muted" style="margin:0;max-width:640px">A <b>station</b> is a permanent QR code or NFC tag for a place — the lobby, the box office, a lab. Point it at one or more events; patrons get the one that's live, or a short menu if several are. Print it once and never reprint.</p>
-        <button class="btn primary" id="newSt">＋ New station</button></div>
+      <div class="toolbar"><p class="muted" style="margin:0;max-width:640px">Print a <b>reusable code</b> once — e.g. one for all <b>Theatre Performances</b>, one for all <b>Music Concerts</b> — and keep using it. Each program is attached to a code (tick it in the event editor) and has an open and expiration time, so the same code always opens whatever is current. If two overlap, patrons get a short menu.</p>
+        <button class="btn primary" id="newSt">＋ New code</button></div>
       ${data.tags.length ? `<div class="st-list">${data.tags.map((t, i) => `
         <div class="st"><div class="st-head">
-          <div class="row" style="flex:1"><input data-tn="${i}" value="${esc(t.name)}" aria-label="Station name" style="max-width:280px">
+          <div class="row" style="flex:1"><input data-tn="${i}" value="${esc(t.name)}" aria-label="Code name" style="max-width:280px">
             <span class="muted" style="font-size:.8rem">${esc(stationUrl(t))}</span></div>
           <div class="row"><button class="btn sm" data-tq="${i}">QR / NFC</button><a class="btn sm" href="${esc(stationUrl(t))}" target="_blank" rel="noopener">Open ↗</a>
           <button class="btn sm danger" data-td="${i}">Delete</button></div></div>
+          <p class="hint" style="margin:0 0 8px">${nowText(t)}</p>
           <div class="st-evs">${data.events.length ? data.events.map((ev) => `<label><input type="checkbox" data-te="${i}" value="${esc(ev.id)}" ${(t.events || []).includes(ev.id) ? 'checked' : ''}> ${esc(ev.title)} ${live(ev.id) ? '<span class="badge live">live</span>' : ''}</label>`).join('') : '<span class="muted">Create events first.</span>'}</div>
-        </div>`).join('')}</div>` : `<div class="empty-box">No stations yet. Tip: make one called “Lobby” and tick every show — it always opens whatever is playing.</div>`}`;
+        </div>`).join('')}</div>` : `<div class="empty-box">No reusable codes yet. Make one for each kind of event — Theatre Performances, Music Concerts, Dance — or one for a place like the Lobby.</div>`}`;
     $('#newSt').onclick = () => {
-      const name = prompt('Station name (e.g. Lobby, Box Office, Studio Theatre):', 'Lobby');
-      if (!name) return;
-      let id = slugify(name) || 'station', n = 2; const b = id;
-      while (data.tags.some((t) => t.id === id)) id = b + '-' + n++;
-      data.tags.push({ id, name: name.trim(), events: data.events.filter((e) => availability(e).live).map((e) => e.id) });
+      const name = prompt('Name for this reusable code (e.g. Theatre Performances, Music Concerts, Lobby):', '');
+      if (!name || !name.trim()) return;
+      data.tags.push({ id: uniqueCodeId(name), name: name.trim(), events: [] });
       setDirty(true); renderStations();
     };
     $$('[data-tn]').forEach((inp) => inp.addEventListener('input', () => { data.tags[+inp.dataset.tn].name = inp.value; setDirty(true); }));
@@ -493,7 +564,7 @@
     $$('[data-tq]').forEach((b) => (b.onclick = () => { const t = data.tags[+b.dataset.tq]; openQr(t.name, stationUrl(t), t.name, 'Digital programs'); }));
     $$('[data-td]').forEach((b) => (b.onclick = () => {
       const t = data.tags[+b.dataset.td];
-      if (confirm(`Delete station “${t.name}”? Its printed QR codes will show the list of current events instead.`)) { data.tags.splice(+b.dataset.td, 1); setDirty(true); renderStations(); }
+      if (confirm(`Delete the code “${t.name}”? Copies already printed will show the list of current events instead.`)) { data.tags.splice(+b.dataset.td, 1); setDirty(true); renderStations(); }
     }));
   }
 

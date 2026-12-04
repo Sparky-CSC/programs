@@ -16,12 +16,17 @@
 
   DPS.safeColor = (c, fallback = '#d9a441') => (/^#[0-9a-fA-F]{6}$/.test(c || '') ? c : fallback);
 
+  // Accepts a full date-time (stored as ISO, e.g. 2027-02-19T19:30:00.000Z) or a bare date (YYYY-MM-DD).
+  // A bare date means start of day, or end of day when endOfDay is set.
   DPS.parseDay = (s, endOfDay) => {
     if (!s) return null;
-    const [y, m, d] = String(s).split('-').map(Number);
+    s = String(s);
+    if (s.includes('T')) { const t = new Date(s); return isNaN(t) ? null : t; }
+    const [y, m, d] = s.split('-').map(Number);
     if (!y || !m || !d) return null;
     return endOfDay ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d, 0, 0, 0, 0);
   };
+  DPS.hasTime = (s) => String(s || '').includes('T');
 
   /** Is an event visible to patrons right now? */
   DPS.availability = (ev, now = new Date()) => {
@@ -46,6 +51,22 @@
       .slice(0, 60);
 
   DPS.fmtDay = (d) => d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  DPS.fmtWhen = (d, withTime) =>
+    withTime
+      ? d.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+      : DPS.fmtDay(d);
+
+  /** Events on a reusable code, split into live now and coming up (soonest first). */
+  DPS.tagEvents = (data, tag, now = new Date()) => {
+    const evs = (tag.events || []).map((id) => data.events.find((e) => e.id === id)).filter(Boolean);
+    const live = evs.filter((e) => DPS.availability(e, now).live);
+    const upcoming = evs
+      .map((e) => ({ e, a: DPS.availability(e, now) }))
+      .filter((x) => x.a.reason === 'upcoming')
+      .sort((x, y) => x.a.from - y.a.from)
+      .map((x) => x.e);
+    return { live, upcoming };
+  };
 
   DPS.normalize = (d) => {
     d = d && typeof d === 'object' ? d : {};

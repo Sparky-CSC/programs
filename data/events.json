@@ -7,5 +7,16 @@
     "accent": "#d9a441"
   },
   "events": [],
-  "tags": []
+  "tags": [
+    {
+      "id": "theatre",
+      "name": "Theatre Performances",
+      "events": []
+    },
+    {
+      "id": "music",
+      "name": "Music Concerts",
+      "events": []
+    }
+  ]
 }

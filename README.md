@@ -16,11 +16,18 @@ QR codes and NFC tags that open a digital program, playbill or schedule on a pat
 
 Old `.doc`, PowerPoint, Publisher, InDesign and Pages files can't be shown on phones. Export them to PDF first (File → Save As / Export → PDF).
 
-## Links that never change
-- **Event link:** `…/programs/?e=seven-brides`. Print this on the event's own QR code. If you rename the event later, the old link still works.
-- **Station link:** `…/programs/?t=lobby`. Use one permanent code per place (Lobby, Box Office, Studio). Tick which events it covers. Patrons get the one that's live, or a short menu if several are live at once. Print it once and reuse it every season.
+## Reusable QR codes and NFC tags
+Print one code per kind of event and keep using it every season:
+- **Theatre Performances:** `…/programs/?t=theatre`
+- **Music Concerts:** `…/programs/?t=music`
+- Add more any time (Dance, Lobby, Box Office…) under **Reusable QR codes** or straight from the event editor.
 
-Each event has **Show from / Show until** dates. Before the window opens, patrons see "available on [date]." After it closes, they see the list of current events. Draft events are hidden, but **Preview** in the manager shows them to you.
+Each program has a **Program opens** and a **Program expires** date and time, and is ticked onto one or more codes. Scanning a code:
+- opens the program that's live right now
+- shows a short menu if two programs on that code overlap
+- otherwise says when the next one opens (and lists anything else that's playing)
+
+Every event also has its own direct link (`…/programs/?e=seven-brides`) for posters or emails. Renaming an event doesn't break its old link. Draft events are hidden, but **Preview** in the manager shows them to you.
 
 ## One-time setup
 1. Repository `Sparky-CSC/programs` → Settings → Pages → Source: *Deploy from a branch*, `main`, `/ (root)`.
