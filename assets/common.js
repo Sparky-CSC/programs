@@ -118,6 +118,7 @@
       venues: Array.isArray(d.venues) ? d.venues : [],
       depts: Array.isArray(d.depts) ? d.depts : [],
       types: Array.isArray(d.types) ? d.types : [],
+      signs: Array.isArray(d.signs) ? d.signs : [],
     };
   };
 

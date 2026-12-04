@@ -310,6 +310,7 @@
     $$('.tabs .tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === view)));
     if (view === 'events') renderEvents();
     else if (view === 'stations') renderStations();
+    else if (view === 'tags') renderTags();
     else if (view === 'users') renderUsers();
     else if (view === 'lists') renderLists();
     else renderSettings();
@@ -678,7 +679,7 @@
           <div class="row"><button class="btn sm primary" data-tq="${i}">Sign / QR / NFC</button><a class="btn sm" href="${esc(stationUrl(t))}" target="_blank" rel="noopener">Open ↗</a>
           <button class="btn sm danger" data-td="${i}">Delete</button></div></div>
           <label class="posted"><span>Where it's posted</span><input data-tpost="${i}" value="${esc(t.posted || '')}" placeholder="e.g. Lobby east wall, box office window — 2 signs, 2 NFC tags"></label>
-          <p class="hint" style="margin:0 0 6px">${esc(stationUrl(t))} · ${nowText(t)}</p>
+          <p class="hint" style="margin:0 0 6px">${esc(stationUrl(t))} · ${nowText(t)}${(() => { const n = data.signs.filter((s) => s.codeId === t.id).length; return n ? ` · ${n} tag${n > 1 ? 's' : ''} on the Tags tab open this code` : ''; })()}</p>
           <p class="hint" style="margin:0 0 8px">${rule ? `Included automatically (${auto.length}): ${auto.map((ev) => esc(ev.title) + (isLive(ev) ? ' <span class="badge live">live</span>' : '')).join(', ') || 'none yet'}` : 'No department, venue or type chosen — only the events ticked below are on this code.'}</p>
           <div class="st-evs">${others.length ? `<span class="hint" style="margin:0;width:100%">${rule ? 'Also include:' : 'Events on this code:'}</span>` + others.map((ev) => `<label><input type="checkbox" data-te="${i}" value="${esc(ev.id)}" ${(t.events || []).includes(ev.id) ? 'checked' : ''}> ${esc(ev.title)} ${isLive(ev) ? '<span class="badge live">live</span>' : ''}</label>`).join('') : (data.events.length ? '' : '<span class="muted">Create events first.</span>')}</div>
         </div>`; }).join('')}</div>`).join('') : `<div class="empty-box">No reusable codes yet. Make one per department (Theatre, Music) or per place — or press “Codes for every venue”.</div>`}`;
@@ -714,7 +715,11 @@
     $$('[data-tq]').forEach((b) => (b.onclick = () => openQr('tag', data.tags[+b.dataset.tq])));
     $$('[data-td]').forEach((b) => (b.onclick = () => {
       const t = data.tags[+b.dataset.td];
-      if (confirm(`Delete the code “${t.name}”? Signs already printed will show the list of current events instead.`)) { data.tags.splice(+b.dataset.td, 1); setDirty(true); renderStations(); }
+      const n = data.signs.filter((s) => s.codeId === t.id).length;
+      if (confirm(`Delete the code “${t.name}”? Signs already printed will show the list of current events instead.${n ? `\n\n${n} tag${n > 1 ? 's' : ''} on the Tags tab open this code; ${n > 1 ? 'they' : 'it'} will show the list of current events too until you pick another code.` : ''}`)) {
+        data.signs.forEach((s) => { if (s.codeId === t.id) s.codeId = ''; });
+        data.tags.splice(+b.dataset.td, 1); setDirty(true); renderStations();
+      }
     }));
   }
 
@@ -760,7 +765,7 @@
 
   /* ---------------- venues & departments ---------------- */
   function renderLists() {
-    const used = (key, id) => data.events.filter((e) => e[key] === id).length + data.tags.filter((t) => t[key] === id).length;
+    const used = (key, id) => data.events.filter((e) => e[key] === id).length + data.tags.filter((t) => t[key] === id).length + data.signs.filter((s) => s[key] === id).length;
     const listOf = (key) => (key === 'venueId' ? data.venues : key === 'typeId' ? data.types : data.depts);
     const block = (title, key, hint, ph, withIcon) => {
       const list = listOf(key);
@@ -793,6 +798,7 @@
       list.splice(+b.dataset.i, 1);
       data.events.forEach((e) => { if (e[key] === x.id) e[key] = ''; });
       data.tags.forEach((t) => { if (t[key] === x.id) t[key] = ''; });
+      data.signs.forEach((s) => { if (s[key] === x.id) s[key] = ''; });
       setDirty(true); renderLists();
     }));
   }
@@ -955,9 +961,9 @@
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(ctx.title)} — sign</title><style>${css}</style></head><body>${sheets}${forPrint ? '<script>onload=()=>setTimeout(()=>print(),300)<\/script>' : ''}</body></html>`;
   }
 
-  function openQr(kind, obj) {
-    const url = kind === 'tag' ? stationUrl(obj) : eventUrl(obj);
-    const name = kind === 'tag' ? obj.name : obj.title;
+  function openQr(kind, obj, opts = {}) {
+    const url = opts.url || (kind === 'tag' ? stationUrl(obj) : eventUrl(obj));
+    const name = opts.label || (kind === 'tag' ? obj.name : obj.title);
     const dz = designFor(kind, obj);
     const ctx = () => ({ url, title: kind === 'tag' ? obj.name : obj.title, dept: deptOf(kind, obj), icon: kind === 'tag' ? DPS.tagIcon(data, obj) : DPS.iconFor(data, obj) });
     const nfc = 'NDEFReader' in window;
@@ -1001,7 +1007,7 @@
         </div>
       </div>
       <fieldset style="margin-top:14px"><legend>NFC tags — write as many as you have signs</legend>
-        ${nfc ? `<p class="hint">Press Start, then touch each blank tag (NTAG213/215/216) to the back of this phone, one after another. Every tag gets this same link.</p>
+        ${nfc ? `<p class="hint">${opts.url ? 'Press Start, then touch this tag to the back of this phone. The link belongs to this one tag, so later you can change what it opens on the Tags tab without rewriting it.' : 'Press Start, then touch each blank tag (NTAG213/215/216) to the back of this phone, one after another. Every tag gets this same link.'}</p>
           <label style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="nLock"> Lock each tag after writing (permanent — stops anyone from rewriting a public sign; the link never needs to change)</label>
           <div class="row" style="margin-top:8px"><button class="btn primary" id="nWrite">Start writing tags</button><button class="btn" id="nStop" hidden>Stop</button></div>
           <p id="nMsg" class="hint" aria-live="polite"></p>`
@@ -1039,6 +1045,7 @@
       const w = window.open('', '_blank');
       if (!w) return toast('Allow pop-ups to print.', true);
       w.document.write(signHtml(dz, ctx(), true)); w.document.close();
+      if (opts.onWrite) opts.onWrite();
     };
     $('#dSave').onclick = () => { obj.design = JSON.parse(JSON.stringify(dz)); setDirty(true); toast('Layout saved — click Publish changes to keep it.'); };
     $('#dReset').onclick = () => { Object.assign(dz, defaultDesign(kind, obj)); setVals(); paintParts(); preview(); };
@@ -1051,11 +1058,114 @@
       img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 1200; c.getContext('2d').drawImage(img, 0, 0, 1200, 1200); c.toBlob((b) => download(b, fname + '-qr.png')); };
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(url, 1200));
     };
-    if (nfc) { $('#nWrite').onclick = () => writeTags(url); $('#nStop').onclick = stopTags; }
+    if (nfc) { $('#nWrite').onclick = () => writeTags(url, opts.onWrite); $('#nStop').onclick = stopTags; }
     $('#qrDlg').showModal();
   }
   $('#qrDlg').addEventListener('close', () => stopTags());
   function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+
+  /* ---------------- tags: each physical sign / NFC tag ---------------- */
+  let tagFilter = '';
+  const signUrl = (s) => siteBase() + '?k=' + encodeURIComponent(s.id);
+  const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const fmtDate = (s) => (s ? new Date(s + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'never');
+  const checkDue = (s) => !s.checked || Date.now() - new Date(s.checked + 'T12:00').getTime() > 30 * 864e5;
+  const TAG_KINDS = { both: 'Sign with NFC tag', nfc: 'NFC tag only', qr: 'Printed sign only' };
+  function newSignId() {
+    let id;
+    do { id = Math.random().toString(36).slice(2, 7); } while (!/^[a-z][a-z0-9]{4}$/.test(id) || data.signs.some((s) => s.id === id));
+    return id;
+  }
+  // The code a tag at this venue should open by default: the venue's own code, if there is one.
+  const venueCode = (venueId) => (venueId && data.tags.find((t) => t.venueId === venueId && !t.deptId && !t.typeId)) || null;
+  function addTags(count, base) {
+    const venueId = tagFilter && tagFilter !== '_none' ? tagFilter : '';
+    const vc = venueCode(venueId);
+    const start = data.signs.filter((s) => s.label.startsWith(base + ' ')).length;
+    for (let k = 1; k <= count; k++) {
+      data.signs.push({ id: newSignId(), label: `${base} ${start + k}`, venueId, spot: '', kind: 'both', codeId: vc ? vc.id : '', written: '', checked: '', notes: '' });
+    }
+    setDirty(true); renderTags();
+  }
+  function renderTags() {
+    const opt = (list, sel, any) => `<option value="">${esc(any)}</option>` + list.map((x) => `<option value="${esc(x.id)}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+    const codeName = (id) => (data.tags.find((t) => t.id === id) || {}).name;
+    const indexed = data.signs.map((s, i) => [s, i]).filter(([s]) => !tagFilter || (tagFilter === '_none' ? !data.venues.some((v) => v.id === s.venueId) : s.venueId === tagFilter));
+    const groups = [];
+    data.venues.forEach((v) => { const items = indexed.filter(([s]) => s.venueId === v.id); if (items.length) groups.push([v.name, items]); });
+    const loose = indexed.filter(([s]) => !data.venues.some((v) => v.id === s.venueId));
+    if (loose.length) groups.push(['No location set', loose]);
+    const shown = indexed.map(([s]) => s);
+    const due = shown.filter(checkDue).length, unset = shown.filter((s) => !codeName(s.codeId)).length;
+    const venueLabel = tagFilter === '_none' ? 'No location set' : tagFilter ? (data.venues.find((v) => v.id === tagFilter) || {}).name : '';
+    $('#view').innerHTML = `
+      <div class="toolbar"><p class="muted" style="margin:0;max-width:680px">Every physical sign and NFC tag you hang gets its own row and its own link. A tag opens the <b>reusable code</b> you pick here, so you can send it somewhere else later without rewriting or reprinting it. Mark each one checked when you walk the building.</p>
+        <div class="row"><label style="flex-direction:row;align-items:center;gap:8px">Show<select id="tFilter">${opt(data.venues, tagFilter, 'All locations')}<option value="_none" ${tagFilter === '_none' ? 'selected' : ''}>No location set</option></select></label>
+        <button class="btn" id="tAddMany">＋ Add several</button><button class="btn primary" id="tAdd">＋ Add tag</button></div></div>
+      ${shown.length ? `<p class="tg-sum"><span><b>${shown.length}</b> tag${shown.length > 1 ? 's' : ''}${venueLabel ? ' in ' + esc(venueLabel) : ''}</span>
+        <span>${due ? `<b>${due}</b> not checked in the last 30 days` : 'All checked in the last 30 days'}</span>
+        ${unset ? `<span><b>${unset}</b> not pointed at a code yet</span>` : ''}
+        ${due ? '<button class="btn sm" id="tCheckAll">✓ Mark all shown as checked today</button>' : ''}</p>` : ''}
+      ${groups.length ? groups.map(([title, items]) => `<h3 class="grp">${esc(title)}<span class="hint">${items.length} tag${items.length > 1 ? 's' : ''}</span></h3><div class="st-list">${items.map(([s, i]) => `
+        <div class="tg ${checkDue(s) ? 'due' : ''}">
+          <div class="tg-grid">
+            <label>Name<input data-sl="${i}" value="${esc(s.label)}"></label>
+            <label>Location<select data-sv="${i}">${opt(data.venues, s.venueId, 'No location')}</select></label>
+            <label>Spot<input data-ss="${i}" value="${esc(s.spot || '')}" placeholder="e.g. east wall by the box office"></label>
+            <label>What it is<select data-sk="${i}">${Object.entries(TAG_KINDS).map(([k, v]) => `<option value="${k}" ${k === (s.kind || 'both') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+            <label>Opens<select data-sc="${i}">${opt(data.tags, codeName(s.codeId) ? s.codeId : '', '— no code: shows everything playing —')}</select></label>
+          </div>
+          <label class="posted notes"><span>Notes</span><input data-sn="${i}" value="${esc(s.notes || '')}" placeholder="e.g. on-metal tag, replaced March"></label>
+          <div class="tg-foot">
+            <p class="hint">${esc(signUrl(s))} · ${s.kind === 'qr' ? 'Printed' : 'Written'}: ${fmtDate(s.written)} · Checked: ${fmtDate(s.checked)} ${checkDue(s) ? '<span class="badge due">check due</span>' : ''}</p>
+            <div class="row"><button class="btn sm primary" data-sw="${i}">${s.kind === 'nfc' ? 'Write NFC' : s.kind === 'qr' ? 'Print sign' : 'Print sign / write NFC'}</button>
+              <button class="btn sm" data-sok="${i}">✓ Checked today</button>
+              <a class="btn sm" href="${esc(signUrl(s))}" target="_blank" rel="noopener">Open ↗</a>
+              <button class="btn sm danger" data-sdel="${i}">Delete</button></div>
+          </div>
+        </div>`).join('')}</div>`).join('')
+        : `<div class="empty-box">${data.signs.length ? 'No tags at this location yet.' : 'No tags yet.'} Press “Add tag” for each sign or NFC tag you hang, or “Add several” to make a batch.</div>`}`;
+    const t = (sel, fn) => $$(sel).forEach(fn);
+    $('#tFilter').onchange = () => { tagFilter = $('#tFilter').value; renderTags(); };
+    $('#tAdd').onclick = () => addTags(1, venueLabel && tagFilter !== '_none' ? venueLabel : 'Tag');
+    $('#tAddMany').onclick = () => {
+      const n = Math.round(+prompt('How many tags or signs are you adding?', '4'));
+      if (!n || n < 1) return;
+      if (n > 100) return toast('Add up to 100 at a time.', true);
+      const base = prompt('Name them (numbers are added on the end):', venueLabel && tagFilter !== '_none' ? venueLabel + ' sign' : 'Sign');
+      if (base && base.trim()) addTags(n, base.trim());
+    };
+    if ($('#tCheckAll')) $('#tCheckAll').onclick = () => { shown.forEach((s) => (s.checked = todayStr())); setDirty(true); renderTags(); toast('Marked as checked today.'); };
+    t('[data-sl]', (inp) => inp.addEventListener('input', () => { data.signs[+inp.dataset.sl].label = inp.value; setDirty(true); }));
+    t('[data-ss]', (inp) => inp.addEventListener('input', () => { data.signs[+inp.dataset.ss].spot = inp.value; setDirty(true); }));
+    t('[data-sn]', (inp) => inp.addEventListener('input', () => { data.signs[+inp.dataset.sn].notes = inp.value; setDirty(true); }));
+    t('[data-sk]', (sel) => (sel.onchange = () => { data.signs[+sel.dataset.sk].kind = sel.value; setDirty(true); renderTags(); }));
+    t('[data-sc]', (sel) => (sel.onchange = () => { data.signs[+sel.dataset.sc].codeId = sel.value; setDirty(true); renderTags(); }));
+    t('[data-sv]', (sel) => (sel.onchange = () => {
+      const s = data.signs[+sel.dataset.sv];
+      const old = venueCode(s.venueId);
+      s.venueId = sel.value;
+      // Follow the new location's code, unless this tag was pointed somewhere on purpose.
+      const vc = venueCode(s.venueId);
+      if (vc && (!s.codeId || (old && s.codeId === old.id))) s.codeId = vc.id;
+      setDirty(true); renderTags();
+    }));
+    t('[data-sok]', (b) => (b.onclick = () => { data.signs[+b.dataset.sok].checked = todayStr(); setDirty(true); renderTags(); }));
+    t('[data-sdel]', (b) => (b.onclick = () => {
+      const s = data.signs[+b.dataset.sdel];
+      if (confirm(`Delete “${s.label}”? If it's still hanging, scanning it will show the list of programs playing now.`)) { data.signs.splice(+b.dataset.sdel, 1); setDirty(true); renderTags(); }
+    }));
+    t('[data-sw]', (b) => (b.onclick = () => {
+      const s = data.signs[+b.dataset.sw];
+      const code = data.tags.find((x) => x.id === s.codeId);
+      if (!code) return toast('First choose which code this tag opens.', true);
+      openQr('tag', code, {
+        url: signUrl(s), label: `${s.label} (opens ${code.name})`,
+        onWrite: () => { s.written = todayStr(); s.checked = todayStr(); setDirty(true); },
+      });
+      $('#qrDlg').addEventListener('close', () => { if (view === 'tags') renderTags(); }, { once: true });
+    }));
+  }
 
   // Batch NFC writing: keeps going tag after tag until Stop (or the dialog closes).
   let tagRun = null;
@@ -1067,7 +1177,7 @@
     if (s) s.hidden = true;
     if (w) w.disabled = false;
   }
-  async function writeTags(url) {
+  async function writeTags(url, onWrite) {
     stopTags();
     const run = (tagRun = { ctl: new AbortController(), n: 0 });
     const m = $('#nMsg'), lock = $('#nLock').checked;
@@ -1079,6 +1189,7 @@
         await w.write({ records: [{ recordType: 'url', data: url }] }, { signal: run.ctl.signal });
         if (lock) await w.makeReadOnly({ signal: run.ctl.signal });
         run.n++;
+        if (onWrite) onWrite();
         if (navigator.vibrate) navigator.vibrate(120);
         m.textContent = `✅ ${run.n} written${lock ? ' and locked' : ''}. Move it away…`;
         await sleep(2500);

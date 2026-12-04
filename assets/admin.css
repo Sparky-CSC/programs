@@ -220,3 +220,17 @@ legend + * { clear: both; }
 .posted { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 2px 0 8px; }
 .posted span { flex: none; font-size: .86rem; color: var(--dim); }
 .posted input { padding: 7px 10px; }
+
+
+/* tags tab: one row per physical sign / NFC tag */
+.tg-sum { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 0 0 6px; color: var(--dim); }
+.tg-sum b { color: var(--text); }
+.tg { background: var(--surface); border-radius: var(--radius); padding: 14px 16px; border-left: 4px solid var(--accent); }
+.tg.due { border-left-color: var(--curtain); }
+.tg-grid { display: grid; grid-template-columns: 1.1fr 1fr 1.2fr .9fr 1.3fr; gap: 10px; }
+.tg-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.tg-foot .hint { margin: 0; }
+.tg .notes { margin-top: 8px; }
+.badge.due { background: var(--curtain); color: #fff; }
+@media (max-width: 900px) { .tg-grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 520px) { .tg-grid { grid-template-columns: 1fr; } }

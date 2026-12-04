@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#110f13">
 <title>Digital Programs</title>
-<link rel="stylesheet" href="assets/base.css?v=20261204f">
+<link rel="stylesheet" href="assets/base.css?v=20261204i">
 <style>
   body { min-height: 100vh; display: flex; flex-direction: column; }
   .site {
@@ -98,7 +98,7 @@
 <main id="app"><div class="loading">Loading…</div></main>
 <footer id="footer"></footer>
 
-<script src="assets/common.js?v=20261204f"></script>
+<script src="assets/common.js?v=20261204i"></script>
 <script>
 (() => {
   const { esc, safeUrl, safeColor, availability } = DPS;
@@ -154,7 +154,13 @@
   function route() {
     const slug = params.get('e');
     const tag = params.get('t');
+    const key = params.get('k');
     if (slug) return showEventBySlug(slug);
+    if (key) {
+      // A physical sign or NFC tag: it opens whichever reusable code it is set to in the manager.
+      const s = (data.signs || []).find((x) => x.id === key);
+      return s && s.codeId ? showTag(s.codeId) : showList(liveEvents(), 'Now playing');
+    }
     if (tag) return showTag(tag);
     showList(liveEvents(), null);
   }
@@ -259,6 +265,7 @@
       const u = new URL(location.href);
       if (!u.searchParams.get('e') && currentEv) u.searchParams.set('e', currentEv.slug);
       u.searchParams.delete('t');
+      u.searchParams.delete('k');
       u.searchParams.set('d', d.id);
       history.replaceState(null, '', u);
     }
