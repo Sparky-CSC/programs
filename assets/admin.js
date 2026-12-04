@@ -623,16 +623,19 @@
             <option value="sign">Sign — 1 per page</option>
             <option value="cards">Cards — 4 per page</option>
             <option value="stickers">Stickers — 12 per page</option></select></label>
-          <label>Line under the code<input id="pCall" value="Scan for the digital program"></label>
-          <label class="span2" style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="pNfc"> Also say “or tap your phone here” (for spots with an NFC tag)</label>
+          <label>Line under the code<input id="pCall" value="Scan or tap for the digital program"></label>
+          <label>Copies (pages)<input id="pCopies" type="number" min="1" max="50" value="1"></label>
+          <label class="span2" style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="pNfc" checked> Show a “Tap your phone here” target (stick the NFC tag on the back, right behind it)</label>
         </div>
         <button class="btn primary" id="pGo">Print…</button>
       </fieldset>
-      <fieldset><legend>NFC tag</legend>
-        ${nfc ? `<p class="hint">Hold a blank NFC tag (NTAG213/215/216) to the back of this phone after pressing Write.</p>
-          <button class="btn primary" id="nWrite">Write this link to a tag</button> <span id="nMsg" class="hint"></span>`
-        : `<p class="hint">Writing tags works in Chrome on an Android phone — open this manager there. Or use the free <b>NFC Tools</b> app on any phone: Write → Add a record → URL → paste the link above. Every iPhone XS or newer reads the tag without an app.</p>`}
-        <p class="hint">The link never changes, so a tag written once keeps working for every future show.</p>
+      <fieldset><legend>NFC tags — write as many as you have signs</legend>
+        ${nfc ? `<p class="hint">Press Start, then touch each blank tag (NTAG213/215/216) to the back of this phone, one after another. Every tag gets this same link.</p>
+          <label style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="nLock"> Lock each tag after writing (permanent — stops anyone from rewriting a public sign; the link never needs to change)</label>
+          <div class="row" style="margin-top:8px"><button class="btn primary" id="nWrite">Start writing tags</button><button class="btn" id="nStop" hidden>Stop</button></div>
+          <p id="nMsg" class="hint" aria-live="polite"></p>`
+        : `<p class="hint">Writing tags works in Chrome on an Android phone — open this manager there. Or use the free <b>NFC Tools</b> app on any phone: Write → Add a record → URL → paste the link above (to lock a tag, NFC Tools → Other → Lock tag). Every iPhone XS or newer reads the tags without an app.</p>`}
+        <p class="hint">Tips: tags don't read through metal — on metal signs use “on-metal” tags. Stick the tag behind the printed tap target. Test each sign with a phone before hanging it.</p>
       </fieldset>`;
     $('#qCopy').onclick = () => navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast('Copy failed', true));
     const fname = slugify(title) || 'qr';
@@ -642,17 +645,55 @@
       img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 1200; c.getContext('2d').drawImage(img, 0, 0, 1200, 1200); c.toBlob((b) => download(b, fname + '-qr.png')); };
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(url, 1200));
     };
-    $('#pGo').onclick = () => printCards({ url, title: cardTitle, sub: cardSub, layout: $('#pLayout').value, call: $('#pCall').value, nfc: $('#pNfc').checked });
-    if (nfc) $('#nWrite').onclick = async () => {
-      const m = $('#nMsg'); m.textContent = 'Hold the tag to the phone…';
-      try { const w = new NDEFReader(); await w.write({ records: [{ recordType: 'url', data: url }] }); m.textContent = '✅ Tag written. Test it by tapping with another phone.'; }
-      catch (e) { m.textContent = '❌ ' + e.message; }
-    };
+    $('#pGo').onclick = () => printCards({ url, title: cardTitle, sub: cardSub, layout: $('#pLayout').value, call: $('#pCall').value, nfc: $('#pNfc').checked, copies: Math.max(1, Math.min(50, +$('#pCopies').value || 1)) });
+    if (nfc) {
+      $('#nWrite').onclick = () => writeTags(url);
+      $('#nStop').onclick = stopTags;
+    }
     $('#qrDlg').showModal();
   }
+  $('#qrDlg').addEventListener('close', () => stopTags());
+
+  // Batch NFC writing: keeps going tag after tag until Stop (or the dialog closes).
+  let tagRun = null;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function stopTags() {
+    if (!tagRun) return;
+    tagRun.ctl.abort();
+    tagRun = null;
+    const s = $('#nStop'), w = $('#nWrite');
+    if (s) s.hidden = true;
+    if (w) w.disabled = false;
+  }
+  async function writeTags(url) {
+    stopTags();
+    const run = (tagRun = { ctl: new AbortController(), n: 0 });
+    const m = $('#nMsg'), lock = $('#nLock').checked;
+    $('#nWrite').disabled = true; $('#nStop').hidden = false;
+    const w = new NDEFReader();
+    while (tagRun === run) {
+      m.textContent = run.n ? `✅ ${run.n} tag${run.n === 1 ? '' : 's'} written. Move that tag away, then touch the next one…` : 'Touch the first tag to the back of the phone…';
+      try {
+        await w.write({ records: [{ recordType: 'url', data: url }] }, { signal: run.ctl.signal });
+        if (lock) await w.makeReadOnly({ signal: run.ctl.signal });
+        run.n++;
+        if (navigator.vibrate) navigator.vibrate(120);
+        m.textContent = `✅ ${run.n} written${lock ? ' and locked' : ''}. Move it away…`;
+        await sleep(2500); // time to swap tags so the same one isn't written twice
+      } catch (e) {
+        if (e.name === 'AbortError' || tagRun !== run) break;
+        m.textContent = '❌ ' + (e.name === 'NotAllowedError' ? 'NFC permission was blocked — allow NFC for this site in Chrome settings.' : e.message + ' — try that tag again.');
+        if (e.name === 'NotAllowedError' || e.name === 'NotSupportedError') break;
+        await sleep(2000);
+      }
+    }
+    if (tagRun === run) stopTags();
+    m.textContent = `Done — ${run.n} tag${run.n === 1 ? '' : 's'} written${lock && run.n ? ' and locked' : ''}.`;
+  }
+  const TAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2" stroke-linecap="round"><path d="M6 8.5a5 5 0 0 1 0 7"/><path d="M9.5 6a9 9 0 0 1 0 12"/><path d="M13 3.5a13 13 0 0 1 0 17"/></svg>';
   function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
-  function printCards({ url, title, sub, layout, call, nfc }) {
+  function printCards({ url, title, sub, layout, call, nfc, copies = 1 }) {
     const org = data.settings.orgName || '';
     const per = { tent: 2, sign: 1, cards: 4, stickers: 12 }[layout];
     const short = url.replace(/^https:\/\//, '');
@@ -660,14 +701,15 @@
         ${layout !== 'stickers' ? `<div class="org">${esc(org)}</div><div class="t">${esc(title)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}` : ''}
         <div class="q">${qrSvg(url, 600)}</div>
         <div class="call">${esc(call)}</div>
-        ${nfc ? `<div class="nfc">or tap your phone here ))) </div>` : ''}
+        ${nfc ? `<div class="nfc"><span class="tap">${TAP_ICON}</span><span>Tap your phone here</span></div>` : ''}
         ${layout === 'sign' || layout === 'tent' ? `<div class="u">${esc(short)}</div>` : ''}
       </div>`;
     const cells = layout === 'tent' ? `<div class="tent">${card(true)}${card(false)}</div><div class="tent">${card(true)}${card(false)}</div>` : Array.from({ length: per }, () => card(false)).join('');
+    const sheets = Array.from({ length: copies }, () => `<div class="sheet">${cells}</div>`).join('');
     const css = `
       @page { size: letter; margin: 0.4in; }
       body { margin: 0; font-family: Georgia, 'Palatino Linotype', serif; color: #111; }
-      .sheet { display: grid; width: 7.7in; height: 10.2in; ${layout === 'sign' ? 'grid-template: 1fr / 1fr;' : layout === 'cards' ? 'grid-template: 1fr 1fr / 1fr 1fr;' : layout === 'stickers' ? 'grid-template: repeat(4,1fr) / repeat(3,1fr);' : 'grid-template: 1fr 1fr / 1fr;'} }
+      .sheet { display: grid; width: 7.7in; height: 10.2in; break-after: page; ${layout === 'sign' ? 'grid-template: 1fr / 1fr;' : layout === 'cards' ? 'grid-template: 1fr 1fr / 1fr 1fr;' : layout === 'stickers' ? 'grid-template: repeat(4,1fr) / repeat(3,1fr);' : 'grid-template: 1fr 1fr / 1fr;'} }
       .c { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: .2in; border: 1px dashed #bbb; overflow: hidden; }
       .tent { display: grid; grid-template-rows: 1fr 1fr; border: 1px dashed #bbb; }
       .tent .c { border: none; } .tent .c.flip { transform: rotate(180deg); border-bottom: 1px dotted #999; }
@@ -676,11 +718,14 @@
       .s { font-style: italic; color: #444; font-size: ${layout === 'sign' ? 16 : 10}pt; }
       .q svg { width: ${layout === 'sign' ? '4.6in' : layout === 'tent' ? '2.6in' : layout === 'cards' ? '2.3in' : '1.6in'}; height: auto; display: block; margin: .12in auto .06in; }
       .call { font: 600 ${layout === 'sign' ? 20 : layout === 'stickers' ? 8 : 11}pt system-ui, sans-serif; }
-      .nfc { font: ${layout === 'sign' ? 14 : 8}pt system-ui, sans-serif; color: #444; margin-top: .04in; }
+      .sheet:last-child { break-after: auto; }
+      .nfc { display: flex; align-items: center; gap: .1in; font: 600 ${layout === 'sign' ? 16 : 8}pt system-ui, sans-serif; color: #222; margin-top: ${layout === 'sign' ? '.2in' : '.05in'}; }
+      .tap { display: grid; place-items: center; width: ${layout === 'sign' ? '1.1in' : layout === 'stickers' ? '.35in' : '.55in'}; height: ${layout === 'sign' ? '1.1in' : layout === 'stickers' ? '.35in' : '.55in'}; border: 2px dashed #333; border-radius: 50%; }
+      .tap svg { width: 60%; height: 60%; }
       .u { font: ${layout === 'sign' ? 12 : 8}pt ui-monospace, monospace; color: #666; margin-top: .06in; }`;
     const w = window.open('', '_blank');
     if (!w) return toast('Allow pop-ups to print.', true);
-    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)} — QR</title><style>${css}</style></head><body><div class="sheet">${cells}</div><script>onload=()=>setTimeout(()=>print(),250)<\/script></body></html>`);
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)} — QR</title><style>${css}</style></head><body>${sheets}<script>onload=()=>setTimeout(()=>print(),250)<\/script></body></html>`);
     w.document.close();
   }
 
