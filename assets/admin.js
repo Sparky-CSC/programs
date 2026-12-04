@@ -712,9 +712,13 @@
         <input id="icoCustom" placeholder="type an emoji ↵" style="width:120px" maxlength="8">
       </div><p class="hint" id="icoMsg" style="margin:6px 0 0">PNG/JPG/WebP up to 1 MB; square works best.</p>`;
     host.appendChild(pop);
+    // Place it below the button if it fits, else above, else pinned inside the window (it scrolls if still too tall).
     const r = anchor.getBoundingClientRect();
-    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 330)) + 'px';
-    pop.style.top = (r.bottom + 270 > innerHeight ? Math.max(8, r.top - 270) : r.bottom + 6) + 'px';
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+    const below = r.bottom + 6, above = r.top - h - 6;
+    pop.style.top = (below + h <= innerHeight - 8 ? below : above >= 8 ? above : Math.max(8, innerHeight - h - 8)) + 'px';
+    pop.querySelector('[data-ico]').focus();
     $$('[data-ico]', pop).forEach((b) => (b.onclick = () => { onPick(b.dataset.ico); closeIconPicker(); }));
     $('#icoCustom', pop).onkeydown = (ev) => {
       if (ev.key === 'Enter') { ev.preventDefault(); const v = ev.target.value.trim(); if (v) { onPick(v); closeIconPicker(); } }
@@ -726,6 +730,7 @@
       try { $('#icoMsg', pop).textContent = 'Uploading…'; const p = await uploadBlob('icons', f, f.name); onPick(p); closeIconPicker(); }
       catch (err) { $('#icoMsg', pop).textContent = err.message; }
     };
+    pop.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); closeIconPicker(); anchor.focus(); } });
     setTimeout(() => document.addEventListener('mousedown', iconOutside, true));
   }
   function iconOutside(ev) { const p = $('#icoPop'); if (p && !p.contains(ev.target)) closeIconPicker(); }
