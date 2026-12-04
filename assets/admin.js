@@ -94,7 +94,7 @@
     msg.textContent = 'Connecting…';
     try {
       const repo = await gh('');
-      if (!repo.permissions || !repo.permissions.push) throw new Error('This token can read the repository but can’t publish to it.');
+      if (!repo.permissions || !repo.permissions.push) throw new Error('GitHub accepted this token but it can’t publish here. Make it while signed in as ' + cfg.owner + ', with Repository access → ' + cfg.repo + ' and Contents → Read and write (you can edit the existing token at github.com/settings/personal-access-tokens).');
       await loadFromGitHub();
       connected = true;
       msg.textContent = '';
