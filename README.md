@@ -29,13 +29,21 @@ Each program has a **Program opens** and a **Program expires** date and time, an
 
 Every event also has its own direct link (`…/programs/?e=seven-brides`) for posters or emails. Renaming an event doesn't break its old link. Draft events are hidden, but **Preview** in the manager shows them to you.
 
-## One-time setup
-1. Repository `Sparky-CSC/programs` → Settings → Pages → Source: *Deploy from a branch*, `main`, `/ (root)`.
-2. Create a token at GitHub → Settings → Developer settings → **Fine-grained tokens** → Generate:
-   - Repository access: *Only select repositories* → `programs`
-   - Permissions: **Contents: Read and write**
-   - Expiration: up to a year (put a reminder on your calendar)
-3. Open `https://sparky-csc.github.io/programs/admin.html`, paste the token, and click **Connect**. The token is saved only in that browser. Use **Forget token** on shared computers.
+## Who can make changes
+Open `https://sparky-csc.github.io/programs/admin.html` and **Sign in with Google** using a @culver.edu account. No tokens needed.
+- **Admins** can do everything, plus manage the **Users** tab (add people, change roles, approve requests).
+- **Editors** can create and change events, upload programs, and print signs.
+- Someone who signs in without access can press **Request access**. They show up at the top of the Users tab for an admin to approve.
+
+Data and uploaded files live in the Supabase project *theatre-inventory* (bucket `programs`). The `programs-api` edge function checks each person's Google sign-in and role before saving anything.
+
+## Signs
+Every event and reusable code has a **Sign / QR / NFC** button with a live preview. You can:
+- change the department line (each code and event can have its own department)
+- show or hide any line (department, title, subtitle, QR, instruction, tap target, web address) and move lines up or down
+- set the alignment, position on the page, QR size and font
+- print 1, 2, 4 or 12 per page, or table tents, and set the number of copies
+- **Save this layout** so reprints match
 
 ## Everyday use
 1. **New event**: fill in the title and dates, set Status to **Live**, upload the program, then click **Done**.
