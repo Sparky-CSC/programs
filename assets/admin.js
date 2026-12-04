@@ -16,6 +16,9 @@
   let pendingDeletes = [];   // stored file paths to remove after the next publish
   let view = 'events';
   let evFilter = 'all';
+  let dirtySince = 0, lastSaved = null, publishing = false, autoOff = false;
+  const AUTO_KEY = 'dps.autosave';
+  const autoMins = () => { try { const v = localStorage.getItem(AUTO_KEY); return v == null ? 5 : +v; } catch { return 5; } };
 
   /* ---------------- ui helpers ---------------- */
   let toastT;
@@ -28,8 +31,24 @@
   }
   function setDirty(v) {
     dirty = v;
-    $('#dirtyMark').hidden = !v;
+    if (v && !dirtySince) dirtySince = Date.now();
+    if (!v) dirtySince = 0;
     $('#saveBtn').disabled = !v;
+    paintSaveState();
+  }
+  function paintSaveState() {
+    const m = $('#dirtyMark');
+    if (!m) return;
+    const mins = autoMins();
+    m.classList.toggle('saved', !dirty);
+    if (dirty) {
+      const left = mins > 0 && !autoOff ? Math.ceil((dirtySince + mins * 60000 - Date.now()) / 60000) : null;
+      m.textContent = left == null ? 'Unsaved changes' : left <= 0 ? 'Auto-publishing…' : `Unsaved — auto-publishes in ${left} min`;
+      m.hidden = false;
+    } else if (lastSaved) {
+      m.textContent = 'Published ' + lastSaved.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      m.hidden = false;
+    } else m.hidden = true;
   }
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
   const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -122,25 +141,75 @@
     data = DPS.normalize(d.data);
     version = d.version;
     pendingDeletes = [];
-    setDirty(false);
+    autoOff = false;
+    const changed = migrate(data);
+    setDirty(changed);
     render();
   }
 
-  async function publish() {
+  function uniqueListId(list, name, prefix) {
+    const b = slugify(name).slice(0, 30) || prefix;
+    let id = b, n = 2;
+    while (list.some((x) => x.id === id)) id = b + '-' + n++;
+    return id;
+  }
+  /** Turn older free-typed venue/department text into list entries. Returns true if anything changed. */
+  function migrate(d) {
+    let changed = false;
+    const idFor = (list, name, prefix) => {
+      name = String(name || '').trim();
+      if (!name) return '';
+      let x = list.find((i) => i.name.toLowerCase() === name.toLowerCase());
+      if (!x) { x = { id: uniqueListId(list, name, prefix), name }; list.push(x); }
+      return x.id;
+    };
+    if (!d.venues.length && !d.events.some((e) => e.venue || e.venueId)) {
+      d.venues.push({ id: 'pac', name: 'Robert W. Brown Performing Arts Center' });
+      changed = true;
+    }
+    d.events.forEach((e) => {
+      if (e.venue && !e.venueId) { e.venueId = idFor(d.venues, e.venue, 'venue'); changed = true; }
+      if ('venue' in e) { delete e.venue; changed = true; }
+      if (e.dept && !e.deptId) { e.deptId = idFor(d.depts, e.dept, 'dept'); changed = true; }
+      if ('dept' in e) { delete e.dept; changed = true; }
+    });
+    d.tags.forEach((t) => {
+      if (t.dept && !t.deptId) { t.deptId = idFor(d.depts, t.dept, 'dept'); changed = true; }
+      if ('dept' in t) { delete t.dept; changed = true; }
+    });
+    return changed;
+  }
+
+  async function publish(auto) {
+    if (publishing || !dirty) return;
+    publishing = true;
     const btn = $('#saveBtn');
     btn.disabled = true; btn.textContent = 'Publishing…';
     try {
+      const snapshot = JSON.stringify(data);
       const res = await api('save_data', { data, version });
       version = res.version;
       const dels = pendingDeletes.splice(0);
       if (dels.length) api('delete_files', { paths: dels }).catch(() => {});
-      setDirty(false);
-      toast('Published. Phones will see it within a minute.');
+      lastSaved = new Date();
+      if (JSON.stringify(data) === snapshot) setDirty(false);
+      else dirtySince = Date.now(); // more edits came in while saving
+      if (!auto) toast('Published. Phones will see it within a minute.');
     } catch (e) {
-      toast('Publish failed — ' + e.message, true);
-      setDirty(true);
-    } finally { btn.textContent = 'Publish changes'; btn.disabled = !dirty; }
+      if (auto) autoOff = true; // don't keep retrying; the button still works
+      toast((auto ? 'Auto-publish stopped — ' : 'Publish failed — ') + e.message, true);
+    } finally {
+      publishing = false;
+      btn.textContent = 'Publish changes'; btn.disabled = !dirty;
+      paintSaveState();
+    }
   }
+  // Auto-publish: every 15 s check whether unsaved changes are older than the chosen interval.
+  setInterval(() => {
+    if (dirty && !publishing && !autoOff && me && me.role && autoMins() > 0 && tokenOk() &&
+        Date.now() - dirtySince >= autoMins() * 60000) publish(true);
+    paintSaveState();
+  }, 15000);
 
   /* ---------------- uploads ---------------- */
   const MAX_MB = 45;
@@ -233,6 +302,7 @@
     if (view === 'events') renderEvents();
     else if (view === 'stations') renderStations();
     else if (view === 'users') renderUsers();
+    else if (view === 'lists') renderLists();
     else renderSettings();
   }
 
@@ -256,7 +326,7 @@
         return `<div class="ev" style="--ev:${safeColor(ev.accent, safeColor(data.settings.accent))}">
           <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : '🎭'}</div>
           <div><h3>${esc(ev.title)} <span class="badge ${cls}">${esc(label)}</span></h3>
-            <div class="sub">${esc([DPS.deptFor(data, ev), ev.dates, ev.venue].filter(Boolean).join(' · ') || '—')}</div>
+            <div class="sub">${esc([DPS.deptFor(data, ev), ev.dates, DPS.venueName(data, ev)].filter(Boolean).join(' · ') || '—')}</div>
             <div class="sub">${docs ? '📄 ' + docs : '<span class="warn-text">No documents yet</span>'}</div>
             <div class="sub">🕑 ${esc(windowText(ev))}${codesOf(ev).length ? ' · 🔁 ' + codesOf(ev).map((t) => esc(t.name)).join(', ') : ''}</div></div>
           <div class="acts">
@@ -310,7 +380,7 @@
     const start = new Date(); start.setMinutes(0, 0, 0);
     const end = new Date(start.getTime() + 14 * 864e5); end.setHours(23, 59, 0, 0);
     const base = ev ? JSON.parse(JSON.stringify(ev)) : {
-      id: uid('e'), title: '', slug: '', subtitle: '', kicker: '', dept: '', dates: '', venue: '',
+      id: uid('e'), title: '', slug: '', subtitle: '', kicker: '', deptId: '', venueId: '', dates: '',
       showFrom: start.toISOString(), showUntil: end.toISOString(), status: 'draft',
       accent: safeColor(data.settings.accent), cover: '', docs: [], oldSlugs: [],
     };
@@ -324,21 +394,21 @@
   function paintEditor() {
     const e = ed.ev;
     const labels = DPS.DOC_LABELS.map((l) => `<option value="${esc(l)}">`).join('');
-    const depts = [...new Set([data.settings.orgName, ...data.tags.map((t) => t.dept), ...data.events.map((x) => x.dept)].filter(Boolean))];
+    const pick = (list, sel, none) => `<option value="">${esc(none)}</option>` + list.map((x) => `<option value="${esc(x.id)}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
     $('#edBody').innerHTML = `
       <fieldset><legend>Event</legend>
         <div class="grid2">
           <label class="span2">Title *<input id="fTitle" value="${esc(e.title)}" placeholder="Seven Brides for Seven Brothers"></label>
-          <label>Department<input id="fDept" value="${esc(e.dept || '')}" list="deptList" placeholder="${esc(DPS.deptFor(data, { ...e, dept: '' }) || 'Culver-Stockton College Music')}"><datalist id="deptList">${depts.map((d) => `<option value="${esc(d)}">`).join('')}</datalist></label>
+          <label>Department<select id="fDept">${pick(data.depts, e.deptId, '— none —')}<option value="__new">＋ Add a department…</option></select></label>
           <label>Small heading above title<input id="fKicker" value="${esc(e.kicker)}" placeholder="C-SC Theatre presents"></label>
           <label>Subtitle<input id="fSubtitle" value="${esc(e.subtitle)}" placeholder="A musical in two acts"></label>
           <label>Dates (as shown)<input id="fDates" value="${esc(e.dates)}" placeholder="Feb 19–22, 2027"></label>
-          <label class="span2">Venue<input id="fVenue" value="${esc(e.venue)}" placeholder="Robert W. Brown Performing Arts Center"></label>
+          <label class="span2">Venue<select id="fVenue">${pick(data.venues, e.venueId, '— none —')}<option value="__new">＋ Add a venue…</option></select></label>
           <label class="span2">Web address name
             <input id="fSlug" value="${esc(e.slug)}" placeholder="seven-brides">
             <span class="hint" id="slugHint"></span></label>
         </div>
-        <p class="hint">Department appears at the top of the program page and on signs. Leave it blank to use the department of the event's QR code.</p>
+        <p class="hint">Department shows at the top of the program page and on signs. Department and venue also decide which reusable QR codes pick this event up automatically. Manage both lists under <b>Venues &amp; Departments</b>.</p>
       </fieldset>
       <fieldset><legend>When patrons can see it</legend>
         <div class="grid2">
@@ -384,8 +454,26 @@
     $('#fStatus').value = e.status || 'draft';
     const bind = (id, key, fn) => $(id).addEventListener('input', () => { e[key] = $(id).value; fn && fn(); });
     bind('#fTitle', 'title', () => { if (!ed.slugTouched) { e.slug = slugify(e.title); $('#fSlug').value = e.slug; } slugHint(); });
-    bind('#fSubtitle', 'subtitle'); bind('#fKicker', 'kicker'); bind('#fDates', 'dates'); bind('#fVenue', 'venue');
-    bind('#fAccent', 'accent'); bind('#fDept', 'dept');
+    bind('#fSubtitle', 'subtitle'); bind('#fKicker', 'kicker'); bind('#fDates', 'dates');
+    bind('#fAccent', 'accent');
+    const listSelect = (sel, key, list, what) => ($(sel).onchange = () => {
+      let v = $(sel).value;
+      if (v === '__new') {
+        const name = (prompt(`Name of the new ${what}:`) || '').trim();
+        if (name) {
+          const hit = list.find((x) => x.name.toLowerCase() === name.toLowerCase());
+          v = hit ? hit.id : uniqueListId(list, name, what);
+          if (!hit) { list.push({ id: v, name }); setDirty(true); }
+          const o = document.createElement('option'); o.value = v; o.textContent = name;
+          if (!hit) $(sel).insertBefore(o, $(sel).querySelector('option[value="__new"]'));
+        } else v = e[key] || '';
+        $(sel).value = v;
+      }
+      e[key] = v;
+      paintCodes();
+    });
+    listSelect('#fDept', 'deptId', data.depts, 'department');
+    listSelect('#fVenue', 'venueId', data.venues, 'venue');
     $('#fFrom').addEventListener('input', () => (e.showFrom = fromLocalInput($('#fFrom').value)));
     $('#fUntil').addEventListener('input', () => (e.showUntil = fromLocalInput($('#fUntil').value)));
     $$('[data-exp]').forEach((b) => (b.onclick = () => {
@@ -406,7 +494,7 @@
       const name = $('#newCodeName').value.trim();
       if (!name) return;
       const id = uniqueCodeId(name);
-      ed.newCodes.push({ id, name, dept: e.dept || '', events: [] });
+      ed.newCodes.push({ id, name, deptId: '', venueId: '', events: [] });
       ed.codes.add(id);
       $('#newCodeName').value = '';
       paintCodes();
@@ -456,7 +544,10 @@
   function paintCodes() {
     const all = [...data.tags, ...ed.newCodes];
     $('#codeList').innerHTML = all.length
-      ? all.map((t) => `<label><input type="checkbox" value="${esc(t.id)}" ${ed.codes.has(t.id) ? 'checked' : ''}> ${esc(t.name)}</label>`).join('')
+      ? all.map((t) => {
+          const auto = (t.venueId || t.deptId) && DPS.tagMatches(data, { ...t, events: [] }, ed.ev);
+          return `<label title="${auto ? 'Included automatically by its department/venue' : ''}"><input type="checkbox" value="${esc(t.id)}" ${auto || ed.codes.has(t.id) ? 'checked' : ''} ${auto ? 'disabled' : ''}> ${esc(t.name)}${auto ? ' <span class="hint" style="margin:0">(automatic)</span>' : ''}</label>`;
+        }).join('')
       : '<span class="hint">No reusable codes yet — add one below.</span>';
     $$('#codeList input').forEach((cb) => (cb.onchange = () => (cb.checked ? ed.codes.add(cb.value) : ed.codes.delete(cb.value))));
   }
@@ -498,7 +589,6 @@
     const e = ed.ev;
     if (save) {
       e.title = e.title.trim();
-      e.dept = (e.dept || '').trim();
       if (!e.title) { $('#edMsg').textContent = 'Give the event a title.'; return; }
       e.slug = slugify(e.slug || e.title) || 'event';
       if (data.events.some((x) => x.id !== e.id && (x.slug === e.slug || (x.oldSlugs || []).includes(e.slug)))) { $('#edMsg').textContent = 'That web address name is taken.'; return; }
@@ -533,7 +623,8 @@
 
   /* ---------------- reusable codes ---------------- */
   function renderStations() {
-    const live = (id) => { const ev = data.events.find((e) => e.id === id); return ev && availability(ev).live; };
+    const isLive = (ev) => availability(ev).live;
+    const opt = (list, sel, any) => `<option value="">${esc(any)}</option>` + list.map((x) => `<option value="${esc(x.id)}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
     const nowText = (t) => {
       const { live: l, upcoming: u } = DPS.tagEvents(data, t);
       if (l.length === 1) return `Opens now: <b>${esc(l[0].title)}</b>`;
@@ -541,36 +632,80 @@
       return u.length ? `Nothing live · next: <b>${esc(u[0].title)}</b> at ${esc(fmtShort(availability(u[0]).from))}` : 'Nothing live or scheduled';
     };
     $('#view').innerHTML = `
-      <div class="toolbar"><p class="muted" style="margin:0;max-width:640px">Print a <b>reusable code</b> once — one for all <b>Theatre Performances</b>, one for all <b>Music Concerts</b> — and keep using it. Each program is ticked onto a code and has an open and expiration time, so the same sign always opens whatever is current.</p>
+      <div class="toolbar"><p class="muted" style="margin:0;max-width:680px">Print a <b>reusable code</b> once and keep using it. Set a code to a <b>department</b> (e.g. every Music event), a <b>venue</b> (e.g. everything in the PAC lobby), or both — new events land on the right signs by themselves. Tick extra events by hand if you need to. Each program's open/expire times decide what a scan shows right now.</p>
         <button class="btn primary" id="newSt">＋ New code</button></div>
-      ${data.tags.length ? `<div class="st-list">${data.tags.map((t, i) => `
+      ${data.tags.length ? `<div class="st-list">${data.tags.map((t, i) => {
+        const rule = t.venueId || t.deptId;
+        const auto = rule ? data.events.filter((ev) => DPS.tagMatches(data, { ...t, events: [] }, ev)) : [];
+        const autoIds = new Set(auto.map((ev) => ev.id));
+        const others = data.events.filter((ev) => !autoIds.has(ev.id));
+        return `
         <div class="st"><div class="st-head">
-          <div class="grid2" style="flex:1;margin:0">
+          <div class="grid3" style="flex:1;margin:0">
             <label>Name<input data-tn="${i}" value="${esc(t.name)}"></label>
-            <label>Department<input data-td2="${i}" value="${esc(t.dept || '')}" placeholder="${esc(data.settings.orgName)}"></label>
+            <label>Department<select data-tdept="${i}">${opt(data.depts, t.deptId, 'Any department')}</select></label>
+            <label>Venue<select data-tven="${i}">${opt(data.venues, t.venueId, 'Any venue')}</select></label>
           </div>
           <div class="row"><button class="btn sm primary" data-tq="${i}">Sign / QR / NFC</button><a class="btn sm" href="${esc(stationUrl(t))}" target="_blank" rel="noopener">Open ↗</a>
           <button class="btn sm danger" data-td="${i}">Delete</button></div></div>
-          <p class="hint" style="margin:0 0 8px">${esc(stationUrl(t))} · ${nowText(t)}</p>
-          <div class="st-evs">${data.events.length ? data.events.map((ev) => `<label><input type="checkbox" data-te="${i}" value="${esc(ev.id)}" ${(t.events || []).includes(ev.id) ? 'checked' : ''}> ${esc(ev.title)} ${live(ev.id) ? '<span class="badge live">live</span>' : ''}</label>`).join('') : '<span class="muted">Create events first.</span>'}</div>
-        </div>`).join('')}</div>` : `<div class="empty-box">No reusable codes yet. Make one for each kind of event — Theatre Performances, Music Concerts, Dance.</div>`}`;
+          <p class="hint" style="margin:0 0 6px">${esc(stationUrl(t))} · ${nowText(t)}</p>
+          <p class="hint" style="margin:0 0 8px">${rule ? `Included automatically (${auto.length}): ${auto.map((ev) => esc(ev.title) + (isLive(ev) ? ' <span class="badge live">live</span>' : '')).join(', ') || 'none yet'}` : 'No department or venue chosen — only the events ticked below are on this code.'}</p>
+          <div class="st-evs">${others.length ? `<span class="hint" style="margin:0;width:100%">${rule ? 'Also include:' : 'Events on this code:'}</span>` + others.map((ev) => `<label><input type="checkbox" data-te="${i}" value="${esc(ev.id)}" ${(t.events || []).includes(ev.id) ? 'checked' : ''}> ${esc(ev.title)} ${isLive(ev) ? '<span class="badge live">live</span>' : ''}</label>`).join('') : (data.events.length ? '' : '<span class="muted">Create events first.</span>')}</div>
+        </div>`; }).join('')}</div>` : `<div class="empty-box">No reusable codes yet. Make one per department (Theatre, Music) or per place (Lobby, Box Office).</div>`}`;
     $('#newSt').onclick = () => {
-      const name = prompt('Name for this reusable code (e.g. Theatre Performances, Music Concerts, Lobby):', '');
+      const name = prompt('Name for this reusable code (e.g. Music Concerts, PAC Lobby):', '');
       if (!name || !name.trim()) return;
-      data.tags.push({ id: uniqueCodeId(name), name: name.trim(), dept: '', events: [] });
+      data.tags.push({ id: uniqueCodeId(name), name: name.trim(), deptId: '', venueId: '', events: [] });
       setDirty(true); renderStations();
     };
     $$('[data-tn]').forEach((inp) => inp.addEventListener('input', () => { data.tags[+inp.dataset.tn].name = inp.value; setDirty(true); }));
-    $$('[data-td2]').forEach((inp) => inp.addEventListener('input', () => { data.tags[+inp.dataset.td2].dept = inp.value; setDirty(true); }));
+    $$('[data-tdept]').forEach((s) => (s.onchange = () => { data.tags[+s.dataset.tdept].deptId = s.value; setDirty(true); renderStations(); }));
+    $$('[data-tven]').forEach((s) => (s.onchange = () => { data.tags[+s.dataset.tven].venueId = s.value; setDirty(true); renderStations(); }));
     $$('[data-te]').forEach((cb) => (cb.onchange = () => {
       const t = data.tags[+cb.dataset.te];
-      t.events = $$(`[data-te="${cb.dataset.te}"]:checked`).map((c) => c.value);
+      const shown = $$(`[data-te="${cb.dataset.te}"]`).map((c) => c.value);
+      const checked = $$(`[data-te="${cb.dataset.te}"]:checked`).map((c) => c.value);
+      t.events = [...(t.events || []).filter((id) => !shown.includes(id)), ...checked];
       setDirty(true);
     }));
     $$('[data-tq]').forEach((b) => (b.onclick = () => openQr('tag', data.tags[+b.dataset.tq])));
     $$('[data-td]').forEach((b) => (b.onclick = () => {
       const t = data.tags[+b.dataset.td];
       if (confirm(`Delete the code “${t.name}”? Signs already printed will show the list of current events instead.`)) { data.tags.splice(+b.dataset.td, 1); setDirty(true); renderStations(); }
+    }));
+  }
+
+  /* ---------------- venues & departments ---------------- */
+  function renderLists() {
+    const used = (key, id) => data.events.filter((e) => e[key] === id).length + data.tags.filter((t) => t[key] === id).length;
+    const listOf = (key) => (key === 'venueId' ? data.venues : data.depts);
+    const block = (title, key, hint, ph) => {
+      const list = listOf(key);
+      return `<div class="panel"><strong>${title}</strong><p class="hint">${hint}</p>
+        ${list.length ? list.map((x, i) => `<div class="row lrow"><input data-l="${key}" data-i="${i}" value="${esc(x.name)}" aria-label="${title} name">
+          <span class="hint" style="margin:0;min-width:70px">${used(key, x.id)} in use</span>
+          <button class="btn sm danger" data-ldel="${key}" data-i="${i}">Remove</button></div>`).join('') : '<p class="hint">None yet.</p>'}
+        <div class="row" style="margin-top:8px"><input id="new_${key}" placeholder="${ph}" style="max-width:420px"><button class="btn sm primary" data-ladd="${key}">＋ Add</button></div></div>`;
+    };
+    $('#view').innerHTML =
+      block('Venues', 'venueId', 'Choose a venue on each event. A reusable QR code can include every event at a venue automatically.', 'e.g. Robert W. Brown Performing Arts Center — Studio') +
+      block('Departments', 'deptId', 'Choose a department on each event. It prints on signs and shows on the program page, and a reusable QR code can include every event in a department automatically.', 'e.g. Culver-Stockton College Music');
+    $$('[data-l]').forEach((inp) => inp.addEventListener('input', () => { listOf(inp.dataset.l)[+inp.dataset.i].name = inp.value; setDirty(true); }));
+    $$('[data-ladd]').forEach((b) => (b.onclick = () => {
+      const key = b.dataset.ladd, list = listOf(key), inp = $('#new_' + key);
+      const name = inp.value.trim();
+      if (!name) return;
+      if (list.some((x) => x.name.toLowerCase() === name.toLowerCase())) return toast('That one is already on the list.', true);
+      list.push({ id: uniqueListId(list, name, key === 'venueId' ? 'venue' : 'dept'), name });
+      setDirty(true); renderLists();
+    }));
+    $$('[data-ldel]').forEach((b) => (b.onclick = () => {
+      const key = b.dataset.ldel, list = listOf(key), x = list[+b.dataset.i], n = used(key, x.id);
+      if (!confirm(n ? `Remove “${x.name}”? ${n} event(s)/code(s) use it and will be left without one.` : `Remove “${x.name}”?`)) return;
+      list.splice(+b.dataset.i, 1);
+      data.events.forEach((e) => { if (e[key] === x.id) e[key] = ''; });
+      data.tags.forEach((t) => { if (t[key] === x.id) t[key] = ''; });
+      setDirty(true); renderLists();
     }));
   }
 
@@ -626,11 +761,20 @@
         <label>Footer text<input id="sFoot" value="${esc(s.footer)}" placeholder="Please silence your phone during the performance."></label>
         <label>Default accent color<input id="sAcc" type="color" value="${esc(safeColor(s.accent))}"></label>
       </div></div>
+      <div class="panel"><strong>Auto-publish</strong>
+        <p class="hint">Publishes your unsaved changes automatically. Draft events stay hidden from patrons either way. This setting is for this browser.</p>
+        <label style="max-width:300px">Publish unsaved changes every<select id="sAuto">
+          ${[0, 1, 2, 5, 10, 15, 30].map((m) => `<option value="${m}" ${autoMins() === m ? 'selected' : ''}>${m ? m + ' minute' + (m > 1 ? 's' : '') : 'Off — only when I click Publish'}</option>`).join('')}</select></label></div>
       <div class="panel"><strong>Backup</strong><p class="hint">Everything except the uploaded files lives in one small file. Download a copy now and then.</p>
         <div class="row"><button class="btn" id="dlJson">Download events.json</button>
         ${me.role === 'admin' ? `<label class="btn" style="flex-direction:row">Restore from file<input type="file" id="upJson" accept=".json,application/json" hidden></label>` : ''}</div></div>`;
     const bind = (id, k) => $(id).addEventListener('input', () => { s[k] = $(id).value; setDirty(true); });
     bind('#sOrg', 'orgName'); bind('#sTag', 'tagline'); bind('#sFoot', 'footer'); bind('#sAcc', 'accent');
+    $('#sAuto').onchange = () => {
+      try { localStorage.setItem(AUTO_KEY, $('#sAuto').value); } catch {}
+      autoOff = false; paintSaveState();
+      toast(+$('#sAuto').value ? `Changes will publish automatically every ${$('#sAuto').value} min.` : 'Auto-publish is off.');
+    };
     $('#dlJson').onclick = () => download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'events-' + new Date().toISOString().slice(0, 10) + '.json');
     if ($('#upJson')) $('#upJson').onchange = async () => {
       const f = $('#upJson').files[0]; if (!f) return;
@@ -658,7 +802,7 @@
       text: {
         dept: '', // blank = follow the code/event department
         title: '', // blank = follow the name/title
-        sub: kind === 'tag' ? 'Digital programs' : [obj.dates, obj.venue].filter(Boolean).join(' · '),
+        sub: kind === 'tag' ? 'Digital programs' : [obj.dates, DPS.venueName(data, obj)].filter(Boolean).join(' · '),
         call: 'Scan or tap for the digital program',
         tap: 'Tap your phone here',
       },
@@ -668,7 +812,7 @@
     const d = defaultDesign(kind, obj), s = obj.design || {};
     return { ...d, ...s, show: { ...d.show, ...(s.show || {}) }, text: { ...d.text, ...(s.text || {}) }, order: Array.isArray(s.order) && s.order.length === d.order.length ? s.order.slice() : d.order };
   }
-  const deptOf = (kind, obj) => (kind === 'tag' ? obj.dept || data.settings.orgName : DPS.deptFor(data, obj));
+  const deptOf = (kind, obj) => (kind === 'tag' ? DPS.tagDept(data, obj) : DPS.deptFor(data, obj));
 
   /** Full printable page for a design. */
   function signHtml(dz, ctx, forPrint) {
@@ -857,7 +1001,7 @@
   }
 
   /* ---------------- boot ---------------- */
-  $('#saveBtn').onclick = publish;
+  $('#saveBtn').onclick = () => publish(false);
   $('#reloadBtn').onclick = async () => {
     if (dirty && !confirm('Discard unpublished changes and reload?')) return;
     try { await loadData(); toast('Reloaded'); } catch (e) { toast(e.message, true); }

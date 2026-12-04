@@ -96,6 +96,12 @@ legend { padding: 0 6px; color: var(--dim); font-size: .82rem; text-transform: u
 .gate #gsiBtn { display: flex; justify-content: center; margin: 16px 0; min-height: 44px; }
 .gate[hidden] { display: none; }
 
+.grid3 { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; }
+.lrow { margin-bottom: 6px; }
+.lrow input { max-width: 420px; }
+.dirty.saved { color: var(--dim); }
+@media (max-width: 640px) { .grid3 { grid-template-columns: 1fr; } }
+
 /* users */
 .utable { width: 100%; border-collapse: collapse; margin-top: 10px; }
 .utable td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: middle; }

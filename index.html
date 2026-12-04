@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#110f13">
 <title>Digital Programs</title>
-<link rel="stylesheet" href="assets/base.css?v=20261204c">
+<link rel="stylesheet" href="assets/base.css?v=20261204d">
 <style>
   body { min-height: 100vh; display: flex; flex-direction: column; }
   .site {
@@ -92,7 +92,7 @@
 <main id="app"><div class="loading">Loading…</div></main>
 <footer id="footer"></footer>
 
-<script src="assets/common.js?v=20261204c"></script>
+<script src="assets/common.js?v=20261204d"></script>
 <script>
 (() => {
   const { esc, safeUrl, safeColor, availability } = DPS;
@@ -157,7 +157,7 @@
   function cardHtml(ev, notLink) {
     const cover = safePath(ev.cover);
     const color = safeColor(ev.accent, safeColor(data.settings.accent));
-    const meta = [ev.dates, ev.venue].filter(Boolean).map(esc).join(' · ');
+    const meta = [ev.dates, DPS.venueName(data, ev)].filter(Boolean).map(esc).join(' · ');
     if (notLink) {
       const a = availability(ev);
       const opens = a.from ? 'Program opens ' + DPS.fmtWhen(a.from, DPS.hasTime(ev.showFrom)) : '';
@@ -185,7 +185,7 @@
     const tag = data.tags.find((t) => t.id === tagId);
     if (!tag) return showList(liveEvents(), 'Now Playing');
     const { live, upcoming } = DPS.tagEvents(data, tag);
-    if (tag.dept) document.getElementById('orgName').textContent = tag.dept;
+    document.getElementById('orgName').textContent = DPS.tagDept(data, tag) || 'Programs';
     if (live.length === 1) return renderEvent(live[0], false);
     if (live.length > 1) return showList(live, tag.name || 'Choose an event');
     // Nothing live on this code right now: say what's next, then anything else that's playing.
@@ -222,7 +222,7 @@
     document.title = ev.title + ' — ' + (data.settings.orgName || 'Program');
     document.getElementById('orgName').textContent = DPS.deptFor(data, ev) || 'Programs';
     document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
-    const meta = [ev.dates, ev.venue].filter(Boolean).map(esc).join(' · ');
+    const meta = [ev.dates, DPS.venueName(data, ev)].filter(Boolean).map(esc).join(' · ');
     app.innerHTML = `
       ${isPreview ? `<div class="preview-banner">Preview only — patrons can’t see this yet (${esc({ upcoming: 'scheduled', closed: 'closed', draft: 'draft' }[availability(ev).reason] || 'hidden')}).</div>` : ''}
       <article class="event" style="--ev:${color}">

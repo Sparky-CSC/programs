@@ -56,9 +56,26 @@
       ? d.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })
       : DPS.fmtDay(d);
 
+  // Venues and departments are kept as lists ({id, name}); events and codes point at them by id.
+  DPS.venueName = (data, ev) => {
+    const v = ev && ev.venueId && (data.venues || []).find((x) => x.id === ev.venueId);
+    return v ? v.name : (ev && ev.venue) || '';
+  };
+  DPS.deptName = (data, id) => ((id && (data.depts || []).find((x) => x.id === id)) || {}).name || '';
+
+  /** Does this event belong on this reusable code? (ticked by hand, or matches the code's venue/department rule) */
+  DPS.tagMatches = (data, tag, ev) => {
+    if ((tag.events || []).includes(ev.id)) return true;
+    if (!tag.venueId && !tag.deptId) return false;
+    if (tag.venueId && ev.venueId !== tag.venueId) return false;
+    if (tag.deptId && ev.deptId !== tag.deptId) return false;
+    return true;
+  };
+  DPS.tagDept = (data, t) => DPS.deptName(data, t.deptId) || t.dept || data.settings.orgName || '';
+
   /** Events on a reusable code, split into live now and coming up (soonest first). */
   DPS.tagEvents = (data, tag, now = new Date()) => {
-    const evs = (tag.events || []).map((id) => data.events.find((e) => e.id === id)).filter(Boolean);
+    const evs = data.events.filter((e) => DPS.tagMatches(data, tag, e));
     const live = evs.filter((e) => DPS.availability(e, now).live);
     const upcoming = evs
       .map((e) => ({ e, a: DPS.availability(e, now) }))
@@ -78,6 +95,8 @@
       ),
       events: Array.isArray(d.events) ? d.events : [],
       tags: Array.isArray(d.tags) ? d.tags : [],
+      venues: Array.isArray(d.venues) ? d.venues : [],
+      depts: Array.isArray(d.depts) ? d.depts : [],
     };
   };
 
@@ -96,9 +115,10 @@
 
   /** Department line for an event: its own, else its first reusable code's, else the organization name. */
   DPS.deptFor = (data, ev) => {
-    if (ev && ev.dept) return ev.dept;
-    const t = ev && data.tags.find((x) => (x.events || []).includes(ev.id) && x.dept);
-    return (t && t.dept) || data.settings.orgName || '';
+    const own = ev && (DPS.deptName(data, ev.deptId) || ev.dept);
+    if (own) return own;
+    const t = ev && data.tags.find((x) => DPS.tagMatches(data, x, ev) && (DPS.deptName(data, x.deptId) || x.dept));
+    return (t && (DPS.deptName(data, t.deptId) || t.dept)) || data.settings.orgName || '';
   };
 
   DPS.DOC_LABELS = ['Program', 'Playbill', 'Schedule', 'Cast & Crew', "Director's Notes", 'Who’s Who', 'Sponsors', 'Map'];
