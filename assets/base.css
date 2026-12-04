@@ -1,27 +1,37 @@
-/* Digital Program System — shared look. Dark by default: patrons read in a dark house. */
+/* Digital Program System — shared look.
+   House-dark plum "velvet", curtain red for structure, brass for actions. Light mode = house lights up. */
+@import url('https://fonts.googleapis.com/css2?family=Gloock&family=Instrument+Sans:wght@400;500;600;700&display=swap');
+
 :root {
-  --bg: #110f13;
-  --surface: #1b181e;
-  --surface-2: #24202a;
-  --line: #322c38;
-  --text: #ece6dc;
-  --dim: #a59d92;
-  --accent: #d9a441;
-  --accent-ink: #1a1408;
-  --danger: #d06060;
-  --ok: #5fae78;
-  --radius: 12px;
-  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --bg: #1c1119;          /* velvet */
+  --surface: #2a1a24;     /* plush */
+  --surface-2: #35212d;
+  --line: #3d2834;        /* seat */
+  --text: #f2e7da;        /* program text */
+  --dim: #b9a7a6;
+  --accent: #d6a841;      /* brass */
+  --accent-ink: #231407;
+  --curtain: #a12b3b;
+  --curtain-deep: #7a1f2c;
+  --danger: #e07474;
+  --ok: #7cc495;
+  --radius: 14px;
+  --display: 'Gloock', 'Iowan Old Style', Georgia, serif;
+  --serif: var(--display);
+  --sans: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color-scheme: dark;
 }
 :root[data-theme='light'] {
-  --bg: #f6f2ea;
+  --bg: #efebef;          /* house lights */
   --surface: #ffffff;
-  --surface-2: #efe9df;
-  --line: #ddd5c8;
-  --text: #221d18;
-  --dim: #6b6258;
+  --surface-2: #f5f1f4;
+  --line: #ddd3da;
+  --text: #24161f;
+  --dim: #6f5d68;
+  --accent: #9a6d0e;
+  --accent-ink: #fff8ea;
+  --curtain: #9e2737;
+  --curtain-deep: #7a1f2c;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -35,17 +45,44 @@ body {
 a { color: var(--accent); }
 button { font: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: var(--curtain); color: #fff; }
+
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 40px; padding: 8px 14px; border-radius: 9px;
+  min-height: 40px; padding: 8px 16px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
-  cursor: pointer; text-decoration: none; font-weight: 500; font-size: .92rem;
+  cursor: pointer; text-decoration: none; font-weight: 600; font-size: .9rem; letter-spacing: .005em;
+  transition: border-color .15s, background-color .15s;
 }
 .btn:hover { border-color: var(--dim); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 650; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.06); }
 .btn.danger { color: var(--danger); }
-.btn:disabled { opacity: .45; cursor: not-allowed; }
-.btn.sm { min-height: 32px; padding: 5px 10px; font-size: .84rem; }
+.btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+.btn.sm { min-height: 32px; padding: 4px 12px; font-size: .82rem; }
 .muted { color: var(--dim); }
 .loading { color: var(--dim); text-align: center; padding: 48px 16px; }
+
+/* Ticket stub: the one signature element (patron cards + manager event rows). */
+.ticket {
+  --stub: 96px;
+  position: relative;
+  display: grid; grid-template-columns: var(--stub) 1fr; align-items: stretch;
+  background: var(--surface); border-radius: 12px; color: var(--text); text-decoration: none;
+  /* punched notches on the tear line, top and bottom */
+  -webkit-mask: radial-gradient(circle 9px at var(--stub) 0, #0000 98%, #000) top / 100% 51% no-repeat,
+                radial-gradient(circle 9px at var(--stub) 100%, #0000 98%, #000) bottom / 100% 51% no-repeat;
+          mask: radial-gradient(circle 9px at var(--stub) 0, #0000 98%, #000) top / 100% 51% no-repeat,
+                radial-gradient(circle 9px at var(--stub) 100%, #0000 98%, #000) bottom / 100% 51% no-repeat;
+}
+.ticket .stub {
+  display: grid; place-items: center; min-height: 96px;
+  background: var(--ev, var(--curtain)) center / cover no-repeat;
+  border-right: 2px dashed color-mix(in srgb, var(--bg) 70%, transparent);
+  font-size: 2.1rem;
+}
+.ticket .stub .ico-img { width: 62%; height: 62%; object-fit: contain; }
+.ticket .body { padding: 14px 18px; min-width: 0; }
+.sep { display: inline-block; width: 1px; height: .85em; margin: 0 .55em; vertical-align: -1px; background: currentColor; opacity: .35; }
+
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

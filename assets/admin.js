@@ -301,6 +301,7 @@
     return ['draft', 'Draft'];
   }
   const codesOf = (ev) => data.tags.filter((t) => (t.events || []).includes(ev.id));
+  const allCodesOf = (ev) => data.tags.filter((t) => DPS.tagMatches(data, t, ev));
   const eventUrl = (ev) => siteBase() + '?e=' + encodeURIComponent(ev.slug);
   const stationUrl = (t) => siteBase() + '?t=' + encodeURIComponent(t.id);
 
@@ -331,12 +332,12 @@
         const [cls, label] = statusOf(ev);
         const cover = fileUrl(ev.cover);
         const docs = (ev.docs || []).map((d) => esc(d.label)).join(', ');
-        return `<div class="ev" style="--ev:${safeColor(ev.accent, safeColor(data.settings.accent))}">
-          <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : DPS.iconHtml(DPS.iconFor(data, ev))}</div>
-          <div><h3>${esc(ev.title)} <span class="badge ${cls}">${esc(label)}</span></h3>
-            <div class="sub">${esc([DPS.typeName(data, ev), DPS.deptFor(data, ev), ev.dates, DPS.venueName(data, ev)].filter(Boolean).join(' · ') || '—')}</div>
+        return `<div class="ev ticket" style="--ev:${safeColor(ev.accent, '#a12b3b')}">
+          <div class="stub" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : DPS.iconHtml(DPS.iconFor(data, ev))}</div>
+          <div class="body"><h3>${esc(ev.title)} <span class="badge ${cls}">${esc(label)}</span></h3>
+            <div class="sub">${[DPS.typeName(data, ev), DPS.deptFor(data, ev), ev.dates, DPS.venueName(data, ev)].filter(Boolean).map(esc).join('<span class="sep"></span>') || '—'}</div>
             <div class="sub">${docs ? '📄 ' + docs : '<span class="warn-text">No documents yet</span>'}</div>
-            <div class="sub">🕑 ${esc(windowText(ev))}${codesOf(ev).length ? ' · 🔁 ' + codesOf(ev).map((t) => esc(t.name)).join(', ') : ''}</div></div>
+            <div class="sub">🕑 ${esc(windowText(ev))}${allCodesOf(ev).length ? '<span class="sep"></span>🔁 ' + allCodesOf(ev).map((t) => esc(t.name)).join(', ') : ''}</div></div>
           <div class="acts">
             <button class="btn sm" data-act="edit" data-id="${esc(ev.id)}">Edit</button>
             <button class="btn sm" data-act="qr" data-id="${esc(ev.id)}">Sign / QR / NFC</button>
@@ -404,7 +405,7 @@
     const labels = DPS.DOC_LABELS.map((l) => `<option value="${esc(l)}">`).join('');
     const pick = (list, sel, none) => `<option value="">${esc(none)}</option>` + list.map((x) => `<option value="${esc(x.id)}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
     $('#edBody').innerHTML = `
-      <fieldset><legend>Event</legend>
+      <fieldset><legend>About the event</legend>
         <div class="grid2">
           <label class="span2">Title *<input id="fTitle" value="${esc(e.title)}" placeholder="Seven Brides for Seven Brothers"></label>
           <label>Department<select id="fDept">${pick(data.depts, e.deptId, '— none —')}<option value="__new">＋ Add a department…</option></select></label>
@@ -937,7 +938,7 @@
     $('#qrBody').innerHTML = `
       <div class="designer">
         <div class="dz-controls">
-          <fieldset><legend>Sign layout</legend>
+          <fieldset><legend>Layout</legend>
             <div class="grid2">
               <label>Paper<select id="dLayout">
                 <option value="sign">Sign — 1 per page</option>

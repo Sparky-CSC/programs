@@ -5,82 +5,85 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#110f13">
 <title>Digital Programs</title>
-<link rel="stylesheet" href="assets/base.css?v=20261204e">
+<link rel="stylesheet" href="assets/base.css?v=20261204f">
 <style>
   body { min-height: 100vh; display: flex; flex-direction: column; }
   .site {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 12px max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line);
+    padding: 14px max(18px, env(safe-area-inset-left));
+    background: var(--curtain-deep); color: #fbeee4;
+    box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--accent) 55%, transparent);
   }
-  .site a.home { color: var(--text); text-decoration: none; font-family: var(--serif); font-size: 1.02rem; }
-  .site a.home small { display: block; font-family: var(--sans); color: var(--dim); font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; }
+  .site a.home { color: inherit; text-decoration: none; display: grid; line-height: 1.15; }
+  .site a.home small { font-size: .78rem; opacity: .78; }
+  .site #orgName { font-family: var(--display); font-size: 1.12rem; }
   .site .tools { display: flex; gap: 6px; }
-  .icon-btn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; font-size: 1.05rem; }
-  main { flex: 1; width: 100%; max-width: 860px; margin: 0 auto; padding: 0 0 40px; }
-  footer { text-align: center; color: var(--dim); font-size: .78rem; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  .icon-btn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255,255,255,.28); background: transparent; color: inherit; cursor: pointer; font-size: 1.05rem; }
+  .icon-btn:hover { background: rgba(255,255,255,.08); }
+  .icon-btn[aria-pressed='true'] { background: rgba(255,255,255,.16); }
+  main { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 0 0 48px; }
+  footer { text-align: center; color: var(--dim); font-size: .8rem; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
 
   /* Event list */
-  .list-head { padding: 28px 18px 8px; }
-  .list-head h1 { font-family: var(--serif); font-weight: 500; font-size: 1.9rem; margin: 0 0 4px; }
+  .list-head { padding: 34px 18px 6px; }
+  .list-head h1 { font-family: var(--display); font-weight: 400; font-size: clamp(2rem, 7vw, 2.7rem); line-height: 1.05; margin: 0 0 6px; }
+  .list-head h1.small { font-size: 1.45rem; }
+  .list-head p { margin: 0; }
   .cards { display: grid; gap: 14px; padding: 14px 16px; }
-  .card {
-    display: grid; grid-template-columns: 92px 1fr; gap: 14px; align-items: center;
-    background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--ev, var(--accent));
-    border-radius: var(--radius); padding: 12px; color: var(--text); text-decoration: none;
-  }
-  .card:hover { border-color: var(--ev, var(--accent)); }
-  .card .thumb { width: 92px; height: 92px; border-radius: 8px; background: var(--surface-2) center/cover no-repeat; display: grid; place-items: center; font-size: 2rem; }
-  .card h2 { font-family: var(--serif); font-weight: 500; font-size: 1.25rem; margin: 0 0 2px; line-height: 1.25; }
-  .card p { margin: 0; color: var(--dim); font-size: .88rem; }
+  .card.ticket { transition: transform .15s; }
+  a.card.ticket:hover { transform: translateY(-1px); }
+  a.card.ticket:hover .body h2 { color: var(--accent); }
+  .card.ticket.later { opacity: .75; }
+  .card .body h2 { font-family: var(--display); font-weight: 400; font-size: 1.35rem; margin: 0 0 4px; line-height: 1.2; }
+  .card .body p { margin: 0; color: var(--dim); font-size: .9rem; }
+  .card .body p.sub { font-style: italic; }
   .empty { text-align: center; color: var(--dim); padding: 56px 20px; }
   .empty .big { font-size: 2.6rem; }
-  .card .thumb .ico-img { width: 72%; height: 72%; object-fit: contain; }
-  .hero-ico { font-size: 3rem; line-height: 1; margin-bottom: 6px; }
-  .hero-ico .ico-img { width: 84px; height: 84px; object-fit: contain; }
 
   /* Event page */
-  .event { --ev: var(--accent); }
-  .hero { position: relative; padding: 30px 18px 18px; text-align: center; overflow: hidden; }
+  .event { --ev: var(--curtain); }
+  .hero { position: relative; padding: 36px 20px 22px; text-align: center; overflow: hidden; }
   .hero.has-cover { padding-top: 0; }
-  .hero .cover { width: 100%; max-height: 360px; object-fit: cover; display: block; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
-  .hero .kicker { color: var(--ev); text-transform: uppercase; letter-spacing: .16em; font-size: .72rem; font-weight: 650; }
-  .hero h1 { font-family: var(--serif); font-weight: 500; font-size: clamp(1.8rem, 6vw, 2.6rem); line-height: 1.12; margin: 6px 0 6px; }
-  .hero .sub { font-family: var(--serif); font-style: italic; color: var(--dim); margin: 0 0 6px; font-size: 1.05rem; }
-  .hero .meta { color: var(--dim); font-size: .88rem; margin: 0; }
+  .hero .cover { width: 100%; max-height: 360px; object-fit: cover; display: block; margin-bottom: 22px; }
+  .hero-ico { font-size: 2.6rem; line-height: 1; margin-bottom: 10px; }
+  .hero-ico .ico-img { width: 76px; height: 76px; object-fit: contain; }
+  .hero .kicker { color: var(--dim); font-style: italic; font-size: .98rem; }
+  .hero h1 { font-family: var(--display); font-weight: 400; font-size: clamp(2.1rem, 8vw, 3.3rem); line-height: 1.04; margin: 6px auto 10px; max-width: 16ch; text-wrap: balance; }
+  .hero .sub { font-style: italic; color: var(--text); opacity: .85; margin: 0 0 8px; font-size: 1.08rem; }
+  .hero .meta { color: var(--dim); font-size: .9rem; margin: 0; }
+  .hero::after { content: ''; display: block; width: 64px; height: 3px; margin: 22px auto 0; border-radius: 2px; background: var(--ev); }
   .tabs {
     position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
-    padding: 10px 14px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px);
+    padding: 10px 14px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--line);
   }
   .tabs::-webkit-scrollbar { display: none; }
-  .tab { flex: none; padding: 8px 15px; border-radius: 99px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; font-size: .9rem; white-space: nowrap; }
-  .tab[aria-selected='true'] { background: var(--ev); border-color: var(--ev); color: var(--accent-ink); font-weight: 650; }
-  .doc { padding: 14px 0 0; }
-  .doc-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px 10px; flex-wrap: wrap; }
+  .tab { flex: none; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; font-size: .92rem; font-weight: 500; white-space: nowrap; }
+  .tab[aria-selected='true'] { background: var(--ev); border-color: var(--ev); color: #fff; font-weight: 600; }
+  .doc { padding: 16px 0 0; }
+  .doc-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px 12px; flex-wrap: wrap; }
   .doc-bar .group { display: flex; gap: 6px; align-items: center; }
   .pdf-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 0 10px; margin: 0 auto; }
-  .page { background: #fff; position: relative; box-shadow: 0 2px 14px rgba(0,0,0,.35); }
-  .page canvas { display: block; width: 100%; height: 100%; }
+  .pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0 0 10px; margin: 0 auto; }
+  .page { background: #fff; position: relative; border-radius: 3px; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
+  .page canvas { display: block; width: 100%; height: 100%; border-radius: 3px; }
   .page .pnum { position: absolute; right: 8px; bottom: 6px; font-size: .7rem; color: #888; }
-  .imgs { display: flex; flex-direction: column; gap: 10px; align-items: center; padding: 0 8px; }
+  .imgs { display: flex; flex-direction: column; gap: 12px; align-items: center; padding: 0 8px; }
   .imgs img { max-width: 100%; height: auto; display: block; border-radius: 4px; background: var(--surface-2); }
-  .text-doc { padding: 4px 20px 20px; font-size: 1.04rem; }
-  .text-doc h3 { font-family: var(--serif); font-weight: 500; font-size: 1.35rem; margin: 22px 0 6px; color: var(--ev); }
+  .text-doc, .word-doc { padding: 6px 22px 26px; font-size: 1.06rem; line-height: 1.65; max-width: 68ch; margin: 0 auto; overflow-wrap: anywhere; }
+  .text-doc h3, .word-doc h1, .word-doc h2, .word-doc h3 { font-family: var(--display); font-weight: 400; line-height: 1.15; margin: 26px 0 8px; }
+  .text-doc h3 { font-size: 1.5rem; }
   .text-doc p { margin: 0 0 12px; white-space: pre-line; }
-  .word-doc { padding: 4px 20px 24px; font-size: 1.04rem; overflow-wrap: anywhere; }
-  .word-doc h1, .word-doc h2, .word-doc h3 { font-family: var(--serif); font-weight: 500; color: var(--ev); line-height: 1.2; margin: 22px 0 8px; }
-  .word-doc h1 { font-size: 1.6rem; } .word-doc h2 { font-size: 1.35rem; } .word-doc h3 { font-size: 1.15rem; }
+  .word-doc h1 { font-size: 1.8rem; } .word-doc h2 { font-size: 1.45rem; } .word-doc h3 { font-size: 1.2rem; }
   .word-doc p { margin: 0 0 10px; }
   .word-doc img { max-width: 100%; height: auto; border-radius: 4px; }
-  .word-doc table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; font-size: .95rem; }
-  .word-doc td, .word-doc th { border-bottom: 1px solid var(--line); padding: 6px 8px; vertical-align: top; text-align: left; }
+  .word-doc table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; font-size: .96rem; }
+  .word-doc td, .word-doc th { border-bottom: 1px solid var(--line); padding: 7px 8px; vertical-align: top; text-align: left; }
   .word-doc ul, .word-doc ol { padding-left: 1.3em; }
-  .link-doc { margin: 20px 16px; padding: 22px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); text-align: center; }
-  .notice { margin: 28px 16px; padding: 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); text-align: center; }
-  .notice h2 { font-family: var(--serif); font-weight: 500; margin: 6px 0; }
-  .preview-banner { background: #6b4b10; color: #fff3d6; text-align: center; padding: 6px 12px; font-size: .84rem; }
-  .dim-mode main { filter: brightness(.72); }
+  .link-doc, .notice { margin: 24px 16px; padding: 26px 22px; border-radius: var(--radius); background: var(--surface); text-align: center; }
+  .notice h2 { font-family: var(--display); font-weight: 400; font-size: 1.7rem; margin: 6px 0 8px; }
+  .preview-banner { background: var(--accent); color: var(--accent-ink); text-align: center; padding: 7px 12px; font-size: .86rem; font-weight: 600; }
+  .dim-mode main { filter: brightness(.7); }
 </style>
 </head>
 <body>
@@ -95,7 +98,7 @@
 <main id="app"><div class="loading">Loading…</div></main>
 <footer id="footer"></footer>
 
-<script src="assets/common.js?v=20261204e"></script>
+<script src="assets/common.js?v=20261204f"></script>
 <script>
 (() => {
   const { esc, safeUrl, safeColor, availability } = DPS;
@@ -159,25 +162,24 @@
   /* ---------- list ---------- */
   function cardHtml(ev, notLink) {
     const cover = safePath(ev.cover);
-    const color = safeColor(ev.accent, safeColor(data.settings.accent));
-    const meta = [ev.dates, DPS.venueName(data, ev)].filter(Boolean).map(esc).join(' · ');
+    const color = safeColor(ev.accent, '#a12b3b');
+    const meta = [ev.dates, DPS.venueName(data, ev)].filter(Boolean).map(esc).join('<span class="sep"></span>');
+    const stub = `<div class="stub" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : DPS.iconHtml(DPS.iconFor(data, ev))}</div>`;
     if (notLink) {
       const a = availability(ev);
       const opens = a.from ? 'Program opens ' + DPS.fmtWhen(a.from, DPS.hasTime(ev.showFrom)) : '';
-      return `<div class="card" style="--ev:${color};opacity:.8">
-      <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : DPS.iconHtml(DPS.iconFor(data, ev))}</div>
-      <div><h2>${esc(ev.title)}</h2>${meta ? `<p>${meta}</p>` : ''}${opens ? `<p>${esc(opens)}</p>` : ''}</div></div>`;
+      return `<div class="card ticket later" style="--ev:${color}">${stub}
+      <div class="body"><h2>${esc(ev.title)}</h2>${meta ? `<p>${meta}</p>` : ''}${opens ? `<p>${esc(opens)}</p>` : ''}</div></div>`;
     }
-    return `<a class="card" style="--ev:${color}" href="?e=${encodeURIComponent(ev.slug)}">
-      <div class="thumb" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : DPS.iconHtml(DPS.iconFor(data, ev))}</div>
-      <div><h2>${esc(ev.title)}</h2>${ev.subtitle ? `<p>${esc(ev.subtitle)}</p>` : ''}${meta ? `<p>${meta}</p>` : ''}</div>
+    return `<a class="card ticket" style="--ev:${color}" href="?e=${encodeURIComponent(ev.slug)}">${stub}
+      <div class="body"><h2>${esc(ev.title)}</h2>${ev.subtitle ? `<p class="sub">${esc(ev.subtitle)}</p>` : ''}${meta ? `<p>${meta}</p>` : ''}</div>
     </a>`;
   }
 
   function showList(events, heading, note) {
-    document.title = (heading || 'Now Playing') + ' — ' + (data.settings.orgName || 'Digital Programs');
+    document.title = (heading || 'Now playing') + ' — ' + (data.settings.orgName || 'Digital Programs');
     app.innerHTML = `
-      <div class="list-head"><h1>${esc(heading || 'Now Playing')}</h1>
+      <div class="list-head"><h1>${esc(heading || 'Now playing')}</h1>
         ${note ? `<p class="muted">${note}</p>` : `<p class="muted">Choose an event to open its program.</p>`}</div>
       ${events.length ? `<div class="cards">${events.map((e) => cardHtml(e)).join('')}</div>`
         : `<div class="empty"><div class="big">🎭</div><p>There are no programs available right now.<br>Please check back closer to curtain.</p></div>`}`;
@@ -186,7 +188,7 @@
   /* ---------- station (tag) ---------- */
   function showTag(tagId) {
     const tag = data.tags.find((t) => t.id === tagId);
-    if (!tag) return showList(liveEvents(), 'Now Playing');
+    if (!tag) return showList(liveEvents(), 'Now playing');
     const { live, upcoming } = DPS.tagEvents(data, tag);
     document.getElementById('orgName').textContent = DPS.tagDept(data, tag) || 'Programs';
     if (live.length === 1) return renderEvent(live[0], false);
@@ -198,14 +200,14 @@
     const when = next ? DPS.fmtWhen(availability(next).from, DPS.hasTime(next.showFrom)) : '';
     app.innerHTML = `<div class="notice"><div style="font-size:2.2rem">🎟️</div><h2>${esc(tag.name || 'Programs')}</h2>
         <p class="muted">${next ? `The next program, <strong>${esc(next.title)}</strong>, will be available ${esc(when)}.` : 'There’s no program here right now. Please check back closer to the next performance.'}</p></div>
-      ${upcoming.length ? `<div class="list-head"><h1 style="font-size:1.3rem">Coming up</h1></div><div class="cards">${upcoming.slice(0, 6).map((e) => cardHtml(e, true)).join('')}</div>` : ''}
-      ${others.length ? `<div class="list-head"><h1 style="font-size:1.3rem">Now Playing</h1></div><div class="cards">${others.map((e) => cardHtml(e)).join('')}</div>` : ''}`;
+      ${upcoming.length ? `<div class="list-head"><h1 class="small">Coming up</h1></div><div class="cards">${upcoming.slice(0, 6).map((e) => cardHtml(e, true)).join('')}</div>` : ''}
+      ${others.length ? `<div class="list-head"><h1 class="small">Now playing</h1></div><div class="cards">${others.map((e) => cardHtml(e)).join('')}</div>` : ''}`;
   }
 
   /* ---------- event ---------- */
   function showEventBySlug(slug) {
     const ev = data.events.find((e) => e.slug === slug) || data.events.find((e) => (e.oldSlugs || []).includes(slug));
-    if (!ev) return showList(liveEvents(), 'Now Playing', 'We couldn’t find that program. Here is everything currently available.');
+    if (!ev) return showList(liveEvents(), 'Now playing', 'We couldn’t find that program. Here is everything currently available.');
     const av = availability(ev);
     if (av.live || preview) return renderEvent(ev, !av.live);
     let msg;
@@ -213,19 +215,19 @@
     else msg = `The digital program for <strong>${esc(ev.title)}</strong> isn’t available right now.`;
     const others = liveEvents();
     app.innerHTML = `<div class="notice"><div style="font-size:2.2rem">🎟️</div><h2>${esc(ev.title)}</h2><p class="muted">${msg}</p></div>
-      ${others.length ? `<div class="list-head"><h1 style="font-size:1.3rem">Now Playing</h1></div><div class="cards">${others.map((e) => cardHtml(e)).join('')}</div>` : ''}`;
+      ${others.length ? `<div class="list-head"><h1 class="small">Now playing</h1></div><div class="cards">${others.map((e) => cardHtml(e)).join('')}</div>` : ''}`;
   }
 
   let currentEv = null;
   function renderEvent(ev, isPreview) {
     currentEv = ev;
-    const color = safeColor(ev.accent, safeColor(data.settings.accent));
+    const color = safeColor(ev.accent, '#a12b3b');
     const docs = (ev.docs || []).filter((d) => d && d.label);
     const cover = safePath(ev.cover);
     document.title = ev.title + ' — ' + (data.settings.orgName || 'Program');
     document.getElementById('orgName').textContent = DPS.deptFor(data, ev) || 'Programs';
     document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
-    const meta = [ev.dates, DPS.venueName(data, ev)].filter(Boolean).map(esc).join(' · ');
+    const meta = [ev.dates, DPS.venueName(data, ev)].filter(Boolean).map(esc).join('<span class="sep"></span>');
     app.innerHTML = `
       ${isPreview ? `<div class="preview-banner">Preview only — patrons can’t see this yet (${esc({ upcoming: 'scheduled', closed: 'closed', draft: 'draft' }[availability(ev).reason] || 'hidden')}).</div>` : ''}
       <article class="event" style="--ev:${color}">
