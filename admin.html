@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Program Manager</title>
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/admin.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="mark">▍</span> Program Manager <span class="muted" id="repoLabel"></span></div>
+  <div class="bar-right">
+    <span class="pill" id="connPill">Not connected</span>
+    <span class="dirty" id="dirtyMark" hidden>Unsaved changes</span>
+    <button class="btn" id="reloadBtn" title="Reload from GitHub">↻</button>
+    <button class="btn primary" id="saveBtn" disabled>Publish changes</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <details class="panel" id="setup">
+    <summary><strong>Connection</strong> <span class="muted">— where programs are published (GitHub Pages)</span></summary>
+    <div class="grid2">
+      <label>GitHub owner<input id="cfgOwner" placeholder="Sparky-CSC" autocomplete="off"></label>
+      <label>Repository<input id="cfgRepo" placeholder="programs" autocomplete="off"></label>
+      <label>Branch<input id="cfgBranch" placeholder="main" autocomplete="off"></label>
+      <label>Public site address<input id="cfgSite" placeholder="https://sparky-csc.github.io/programs/" autocomplete="off"></label>
+      <label class="span2">Access token
+        <input id="cfgToken" type="password" placeholder="github_pat_…" autocomplete="off">
+        <small class="muted">A fine-grained token with <b>Contents: Read and write</b> on this one repository only. It's stored only in this browser.</small>
+      </label>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="connectBtn">Connect</button>
+      <button class="btn" id="forgetBtn">Forget token on this device</button>
+      <span id="connMsg" class="muted"></span>
+    </div>
+  </details>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab" data-view="events" aria-selected="true">Events</button>
+    <button class="tab" data-view="stations" aria-selected="false">QR / NFC Stations</button>
+    <button class="tab" data-view="settings" aria-selected="false">Settings</button>
+  </nav>
+  <section id="view"></section>
+</main>
+
+<!-- Event editor -->
+<dialog id="editor" class="dlg wide">
+  <form method="dialog" class="dlg-head"><h2 id="edTitle">Event</h2><button class="x" value="cancel" aria-label="Close">×</button></form>
+  <div class="dlg-body" id="edBody"></div>
+  <div class="dlg-foot">
+    <span class="muted" id="edMsg"></span>
+    <button class="btn" id="edCancel">Cancel</button>
+    <button class="btn primary" id="edDone">Done</button>
+  </div>
+</dialog>
+
+<!-- QR / NFC -->
+<dialog id="qrDlg" class="dlg">
+  <form method="dialog" class="dlg-head"><h2 id="qrTitle">QR code</h2><button class="x" value="cancel" aria-label="Close">×</button></form>
+  <div class="dlg-body" id="qrBody"></div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="assets/vendor/qrcode.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/admin.js"></script>
+</body>
+</html>

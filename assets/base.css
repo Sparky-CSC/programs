@@ -1,0 +1,51 @@
+/* Digital Program System — shared look. Dark by default: patrons read in a dark house. */
+:root {
+  --bg: #110f13;
+  --surface: #1b181e;
+  --surface-2: #24202a;
+  --line: #322c38;
+  --text: #ece6dc;
+  --dim: #a59d92;
+  --accent: #d9a441;
+  --accent-ink: #1a1408;
+  --danger: #d06060;
+  --ok: #5fae78;
+  --radius: 12px;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  --bg: #f6f2ea;
+  --surface: #ffffff;
+  --surface-2: #efe9df;
+  --line: #ddd5c8;
+  --text: #221d18;
+  --dim: #6b6258;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); }
+button { font: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px; padding: 8px 14px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
+  cursor: pointer; text-decoration: none; font-weight: 500; font-size: .92rem;
+}
+.btn:hover { border-color: var(--dim); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 650; }
+.btn.danger { color: var(--danger); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.sm { min-height: 32px; padding: 5px 10px; font-size: .84rem; }
+.muted { color: var(--dim); }
+.loading { color: var(--dim); text-align: center; padding: 48px 16px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
