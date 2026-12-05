@@ -272,3 +272,17 @@ legend + * { clear: both; }
 .fbm-pg.ghost .thumb { box-shadow: 0 14px 34px rgba(0,0,0,.5); cursor: grabbing; }
 .fbm-pg.ghost .pg-bar { display: none; }
 .fbm-opts label[hidden] { display: none; }
+
+
+/* sign designer: collapsible sections, colors, QR style, frames */
+.dz-sec { border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; margin: 0 0 10px; background: var(--surface); }
+.dz-sec > summary { cursor: pointer; padding: 11px 0; font-weight: 600; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+.dz-sec > summary::-webkit-details-marker { display: none; }
+.dz-sec > summary::after { content: '▾'; color: var(--dim); font-weight: 400; }
+.dz-sec[open] > summary::after { content: '▴'; }
+.dz-sec[open] { padding-bottom: 12px; }
+.dz-sec .grid2 { margin: 4px 0 8px; }
+.dz-sec input[type=color] { width: 100%; height: 40px; padding: 3px; cursor: pointer; }
+.dz-sec input[type=range] { width: 100%; }
+.dz-sec .row { margin-top: 6px; }
+.dz-warn { color: #e8a33d; font-size: .86rem; margin: 6px 0 0; }

@@ -1179,14 +1179,122 @@
   }
 
   /* ---------------- QR + sign designer + NFC ---------------- */
-  function qrSvg(text, px = 240) {
-    const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
+  const QR_DEFAULT = { dark: '#000000', light: '#ffffff', eyeColor: '#000000', dots: 'square', eyes: 'square', logo: 'none', logoPath: '', logoSize: 22 };
+  const QR_DOTS = { square: 'Squares', rounded: 'Rounded squares', dots: 'Dots', diamond: 'Diamonds' };
+  const QR_EYES = { square: 'Square', rounded: 'Rounded', circle: 'Circle' };
+  const n3 = (v) => +v.toFixed(3);
+  const rr = (x, y, w, h, r) => `M${n3(x + r)} ${n3(y)}h${n3(w - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}v${n3(h - 2 * r)}a${r} ${r} 0 0 1 -${r} ${r}h-${n3(w - 2 * r)}a${r} ${r} 0 0 1 -${r} -${r}v-${n3(h - 2 * r)}a${r} ${r} 0 0 1 ${r} -${r}z`;
+  const ring = (cx, cy, r) => `M${n3(cx)} ${n3(cy - r)}a${r} ${r} 0 1 1 0 ${2 * r}a${r} ${r} 0 1 1 0 -${2 * r}z`;
+  /**
+   * A QR code as SVG. o: dark/light/eyeColor colors, dots and eyes shapes, and an optional center picture
+   * (o.logoData: data URL, or o.logoEmoji). With a picture the code uses the highest error correction.
+   */
+  function qrSvg(text, px = 240, o = {}) {
+    o = { ...QR_DEFAULT, ...o };
+    const dark = DPS.safeColor(o.dark, '#000000'), light = DPS.safeColor(o.light, '#ffffff'), eye = DPS.safeColor(o.eyeColor, dark);
+    const hasLogo = !!(o.logoData || o.logoEmoji);
+    const qr = qrcode(0, hasLogo ? 'H' : 'M'); qr.addData(text); qr.make();
     const n = qr.getModuleCount(), q = 4, size = n + q * 2;
+    const inEye = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+    let hole = 0;
+    if (hasLogo) { hole = Math.round((n * Math.max(12, Math.min(28, +o.logoSize || 22))) / 100); if ((n - hole) % 2) hole++; }
+    const h0 = (n - hole) / 2;
+    const inHole = (r, c) => hole && r >= h0 && r < h0 + hole && c >= h0 && c < h0 + hole;
     let d = '';
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + q} ${r + q}h1v1h-1z`;
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${px}" height="${px}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (!qr.isDark(r, c) || inEye(r, c) || inHole(r, c)) continue;
+      const x = c + q, y = r + q;
+      if (o.dots === 'dots') d += ring(x + 0.5, y + 0.5, 0.43);
+      else if (o.dots === 'rounded') d += rr(x + 0.06, y + 0.06, 0.88, 0.88, 0.3);
+      else if (o.dots === 'diamond') d += `M${x + 0.5} ${y}l.5 .5l-.5 .5l-.5 -.5z`;
+      else d += `M${x} ${y}h1v1h-1z`;
+    }
+    let e = '';
+    [[0, 0], [0, n - 7], [n - 7, 0]].forEach(([r, c]) => {
+      const x = c + q, y = r + q;
+      if (o.eyes === 'circle') e += ring(x + 3.5, y + 3.5, 3.5) + ring(x + 3.5, y + 3.5, 2.5) + ring(x + 3.5, y + 3.5, 1.5);
+      else if (o.eyes === 'rounded') e += rr(x, y, 7, 7, 2) + rr(x + 1, y + 1, 5, 5, 1.3) + rr(x + 2, y + 2, 3, 3, 0.9);
+      else e += `M${x} ${y}h7v7h-7z M${x + 1} ${y + 1}v5h5v-5z M${x + 2} ${y + 2}h3v3h-3z`;
+    });
+    let logo = '';
+    if (hasLogo) {
+      const lx = h0 + q, pad = Math.max(0.6, hole * 0.08);
+      logo = `<rect x="${lx}" y="${lx}" width="${hole}" height="${hole}" rx="${n3(hole * 0.18)}" fill="${light}"/>`;
+      if (o.logoData) logo += `<image href="${esc(o.logoData)}" x="${n3(lx + pad)}" y="${n3(lx + pad)}" width="${n3(hole - 2 * pad)}" height="${n3(hole - 2 * pad)}" preserveAspectRatio="xMidYMid meet"/>`;
+      else logo += `<text x="${n3(lx + hole / 2)}" y="${n3(lx + hole / 2)}" font-size="${n3(hole * 0.72)}" text-anchor="middle" dominant-baseline="central" font-family="'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif">${esc(Array.from(o.logoEmoji).slice(0, 4).join(''))}</text>`;
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${px}" height="${px}"${o.dots === 'square' ? ' shape-rendering="crispEdges"' : ''}><rect width="${size}" height="${size}" fill="${light}"/><path d="${d}" fill="${dark}"/><path d="${e}" fill="${eye}" fill-rule="evenodd" shape-rendering="geometricPrecision"/>${logo}</svg>`;
   }
-  const TAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="2" stroke-linecap="round"><path d="M6 8.5a5 5 0 0 1 0 7"/><path d="M9.5 6a9 9 0 0 1 0 12"/><path d="M13 3.5a13 13 0 0 1 0 17"/></svg>';
+  // How well a phone camera can tell the two QR colors apart (WCAG contrast ratio).
+  function contrast(a, b) {
+    const lum = (h) => { const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const la = lum(a), lb = lum(b);
+    return { ratio: (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05), inverted: la > lb };
+  }
+  // Pictures for QR centers, kept as data URLs so previews, prints and downloads have them at once.
+  const logoCache = {};
+  async function loadLogo(path) {
+    if (logoCache[path]) return logoCache[path];
+    const r = await fetch(fileUrl(path));
+    if (!r.ok) throw new Error('picture ' + r.status);
+    const b = await r.blob();
+    return (logoCache[path] = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(b); }));
+  }
+  async function logoFor(qs, icon) {
+    try {
+      if (qs.logo === 'image' && DPS.safePath(qs.logoPath)) return { logoData: await loadLogo(qs.logoPath) };
+      if (qs.logo === 'icon' && icon) return DPS.safePath(icon) ? { logoData: await loadLogo(icon) } : { logoEmoji: String(icon) };
+    } catch {}
+    return {};
+  }
+
+  const FONTS = {
+    serif: { name: 'Classic serif', css: "Georgia, 'Palatino Linotype', serif" },
+    sans: { name: 'Modern sans-serif', css: "system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" },
+    gloock: { name: 'Theatre display (Gloock)', css: "'Gloock', Georgia, serif", g: 'Gloock' },
+    playfair: { name: 'Elegant (Playfair Display)', css: "'Playfair Display', Georgia, serif", g: 'Playfair+Display:wght@400;700' },
+    oswald: { name: 'Marquee (Oswald)', css: "'Oswald', 'Arial Narrow', sans-serif", g: 'Oswald:wght@400;600' },
+    slab: { name: 'Slab (Roboto Slab)', css: "'Roboto Slab', Rockwell, serif", g: 'Roboto+Slab:wght@400;600' },
+    script: { name: 'Script (Great Vibes)', css: "'Great Vibes', 'Brush Script MT', cursive", g: 'Great+Vibes' },
+  };
+  const FRAMES = { none: 'No frame', line: 'Single line', double: 'Double line', inset: 'Line with inner line', rounded: 'Rounded corners', corners: 'Corner brackets', marquee: 'Marquee lights', ticket: 'Ticket (dashed)' };
+  const QR_FRAMES = { none: 'No frame', box: 'Box with label below', rounded: 'Rounded box with label', banner: 'Label above', caption: 'Label below only' };
+  const STYLE_KEYS = ['font', 'fontBody', 'colors', 'qr', 'frame', 'qrFrame'];
+  const LOGO_KEYS = ['logo', 'logoPath', 'logoSize'];
+  const styleDefaults = () => ({
+    font: 'serif', fontBody: 'sans',
+    colors: { bg: '#ffffff', title: '#111111', dept: '#555555', text: '#222222' },
+    qr: { ...QR_DEFAULT },
+    frame: { style: 'none', color: '#7a1f2c', width: 'medium' },
+    qrFrame: { style: 'none', color: '#111111', label: 'Scan me' },
+  });
+  // Built-in looks. Saved ones live in data.settings.signThemes / signTemplates and are shared by every manager user.
+  const BUILTIN_THEMES = [
+    { id: 'b-classic', name: 'Classic black & white', style: {} },
+    { id: 'b-curtain', name: 'Curtain Call (red & plum)', style: { font: 'playfair', colors: { bg: '#ffffff', title: '#7a1f2c', dept: '#a12b3b', text: '#2a1a24' }, qr: { dark: '#2a1a24', light: '#ffffff', eyeColor: '#a12b3b', dots: 'rounded', eyes: 'rounded' }, frame: { style: 'inset', color: '#a12b3b', width: 'medium' }, qrFrame: { style: 'box', color: '#7a1f2c', label: 'Scan me' } } },
+    { id: 'b-velvet', name: 'Velvet & Brass (dark — uses more ink)', style: { font: 'gloock', colors: { bg: '#1c1119', title: '#f2e7da', dept: '#d6a841', text: '#f2e7da' }, qr: { dark: '#1c1119', light: '#f7efe3', eyeColor: '#7a1f2c', dots: 'dots', eyes: 'rounded' }, frame: { style: 'double', color: '#d6a841', width: 'medium' }, qrFrame: { style: 'rounded', color: '#d6a841', label: 'Scan for the program' } } },
+    { id: 'b-marquee', name: 'Marquee lights', style: { font: 'oswald', colors: { bg: '#ffffff', title: '#111111', dept: '#b3122e', text: '#111111' }, qr: { dark: '#111111', light: '#ffffff', eyeColor: '#b3122e', dots: 'square', eyes: 'square' }, frame: { style: 'marquee', color: '#d6a841', width: 'thick' }, qrFrame: { style: 'banner', color: '#b3122e', label: 'Scan me' } } },
+    { id: 'b-modern', name: 'Modern minimal', style: { font: 'sans', colors: { bg: '#ffffff', title: '#111111', dept: '#6b6b6b', text: '#333333' }, qr: { dark: '#111111', light: '#ffffff', eyeColor: '#111111', dots: 'dots', eyes: 'circle' }, frame: { style: 'none', color: '#111111', width: 'thin' }, qrFrame: { style: 'caption', color: '#111111', label: 'Scan for the program' } } },
+  ];
+  const BUILTIN_TEMPLATES = [
+    { id: 'bt-lobby', name: 'Lobby poster — Curtain Call', design: { layout: 'sign', align: 'center', valign: 'spread', qrSize: 'large', theme: 'b-curtain' } },
+    { id: 'bt-tent', name: 'Table tent — Classic', design: { layout: 'tent', align: 'center', valign: 'center', qrSize: 'large', theme: 'b-classic' } },
+    { id: 'bt-stickers', name: 'Sticker sheet — Modern', design: { layout: 'stickers', align: 'center', valign: 'center', qrSize: 'large', theme: 'b-modern', show: { icon: false, dept: false, title: true, sub: false, qr: true, call: false, tap: false, url: false } } },
+  ];
+  const themesAll = () => [...BUILTIN_THEMES, ...(data.settings.signThemes || [])];
+  const templatesAll = () => [...BUILTIN_TEMPLATES, ...(data.settings.signTemplates || [])];
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  // Put a theme's look onto a design, keeping the design's own QR center picture.
+  function applyStyle(dz, style) {
+    const s = { ...styleDefaults(), ...clone(style || {}) };
+    const keepLogo = Object.fromEntries(LOGO_KEYS.map((k) => [k, dz.qr[k]]));
+    dz.font = s.font; dz.fontBody = s.fontBody;
+    dz.colors = { ...styleDefaults().colors, ...s.colors };
+    dz.qr = { ...QR_DEFAULT, ...s.qr, ...keepLogo };
+    dz.frame = { ...styleDefaults().frame, ...s.frame };
+    dz.qrFrame = { ...styleDefaults().qrFrame, ...s.qrFrame };
+  }
+  const TAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 8.5a5 5 0 0 1 0 7"/><path d="M9.5 6a9 9 0 0 1 0 12"/><path d="M13 3.5a13 13 0 0 1 0 17"/></svg>';
   const PARTS = { icon: 'Icon', dept: 'Department', title: 'Title', sub: 'Subtitle', qr: 'QR code', call: 'Instruction line', tap: 'NFC “tap here” target', url: 'Web address' };
 
   function defaultDesign(kind, obj) {
@@ -1201,13 +1309,18 @@
         call: 'Scan or tap for the digital program',
         tap: 'Tap your phone here',
       },
+      ...styleDefaults(),
     };
   }
   function designFor(kind, obj) {
     const d = defaultDesign(kind, obj), s = obj.design || {};
     const saved = Array.isArray(s.order) ? s.order.filter((k) => d.order.includes(k)) : [];
     const order = saved.length ? [...saved, ...d.order.filter((k) => !saved.includes(k))] : d.order;
-    return { ...d, ...s, show: { ...d.show, ...(s.show || {}) }, text: { ...d.text, ...(s.text || {}) }, order };
+    return {
+      ...d, ...s, show: { ...d.show, ...(s.show || {}) }, text: { ...d.text, ...(s.text || {}) }, order,
+      colors: { ...d.colors, ...(s.colors || {}) }, qr: { ...d.qr, ...(s.qr || {}) },
+      frame: { ...d.frame, ...(s.frame || {}) }, qrFrame: { ...d.qrFrame, ...(s.qrFrame || {}) },
+    };
   }
   const deptOf = (kind, obj) => (kind === 'tag' ? DPS.tagDept(data, obj) : DPS.deptFor(data, obj));
 
@@ -1220,9 +1333,18 @@
     const scale = { small: 0.7, medium: 0.85, large: 1 }[dz.qrSize] || 1;
     const qrIn = (big ? 4.6 : mid ? 2.6 : L === 'cards' ? 2.2 : 1.5) * scale;
     const sz = (b, m, s) => (big ? b : mid ? m : s);
+    const C = dz.colors || {}, col = (k, f) => DPS.safeColor(C[k], f);
+    const bg = col('bg', '#ffffff'), cTitle = col('title', '#111111'), cDept = col('dept', '#555555'), cText = col('text', '#222222');
+    const qf = dz.qrFrame || {}, qfStyle = QR_FRAMES[qf.style] ? qf.style : 'none', qfColor = DPS.safeColor(qf.color, '#111111');
+    const qrCode = () => {
+      const svg = `<div class="q">${qrSvg(ctx.url, 600, { ...dz.qr, logoData: ctx.logoData, logoEmoji: ctx.logoEmoji })}</div>`;
+      const lab = qf.label ? `<div class="qlab">${esc(qf.label)}</div>` : '';
+      if (qfStyle === 'none') return `<div class="qf" style="width:${qrIn}in">${svg}</div>`;
+      return `<div class="qf ${qfStyle}" style="width:${qrIn}in">${qfStyle === 'banner' ? lab + svg : svg + lab}</div>`;
+    };
     const part = (k) => {
       if (!dz.show[k]) return '';
-      if (k === 'qr') return `<div class="q" style="width:${qrIn}in">${qrSvg(ctx.url, 600)}</div>`;
+      if (k === 'qr') return qrCode();
       if (k === 'icon') return `<div class="icon">${DPS.iconHtml(ctx.icon)}</div>`;
       const t = textOf(k);
       if (!t && k !== 'tap') return '';
@@ -1236,43 +1358,84 @@
     const grid = { sign: '1fr / 1fr', half: '1fr 1fr / 1fr', cards: '1fr 1fr / 1fr 1fr', stickers: 'repeat(4,1fr) / repeat(3,1fr)', tent: '1fr 1fr / 1fr' }[L];
     const ai = { left: 'flex-start', center: 'center', right: 'flex-end' }[dz.align];
     const jc = { top: 'flex-start', center: 'center', bottom: 'flex-end', spread: 'space-evenly' }[dz.valign];
-    const font = dz.font === 'sans' ? "system-ui, 'Segoe UI', Roboto, sans-serif" : "Georgia, 'Palatino Linotype', serif";
+    const fT = FONTS[dz.font] || FONTS.serif, fB = FONTS[dz.fontBody] || FONTS.sans;
+    const gf = [...new Set([fT.g, fB.g].filter(Boolean))];
+    const fontLink = gf.length ? `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?${gf.map((g) => 'family=' + g).join('&')}&display=block">` : '';
+    // Frame around each sign / card.
+    const fr = dz.frame || {}, frStyle = FRAMES[fr.style] ? fr.style : 'none', frC = DPS.safeColor(fr.color, '#7a1f2c');
+    const fw = ({ thin: 0.025, medium: 0.05, thick: 0.1 }[fr.width] || 0.05) * sz(1, 0.7, 0.45);
+    const in_ = (v) => n3(v) + 'in';
+    const cl = 0.7 * sz(1, 0.65, 0.4);
+    const frameCss = {
+      none: '',
+      line: `border: ${in_(fw)} solid ${frC};`,
+      double: `border: ${in_(Math.max(fw * 2.4, 0.05))} double ${frC};`,
+      inset: `border: ${in_(fw)} solid ${frC}; box-shadow: inset 0 0 0 ${in_(fw * 2.5)} ${bg}, inset 0 0 0 ${in_(fw * 3.2)} ${frC};`,
+      rounded: `border: ${in_(fw)} solid ${frC}; border-radius: ${in_(0.3 * sz(1, 0.7, 0.45))};`,
+      corners: `background: ${[['top', 'left'], ['top', 'right'], ['bottom', 'left'], ['bottom', 'right']].map(([v, h]) => `linear-gradient(${frC},${frC}) ${v} ${h} / ${in_(cl)} ${in_(fw * 1.4)} no-repeat, linear-gradient(${frC},${frC}) ${v} ${h} / ${in_(fw * 1.4)} ${in_(cl)} no-repeat`).join(', ')};`,
+      marquee: `border: ${in_(Math.max(fw * 2.2, 0.06))} dotted ${frC}; box-shadow: inset 0 0 0 ${in_(fw * 1.2)} ${bg}, inset 0 0 0 ${in_(fw * 1.6)} ${frC};`,
+      ticket: `border: ${in_(fw)} dashed ${frC}; border-radius: ${in_(0.14 * sz(1, 0.7, 0.45))};`,
+    }[frStyle];
+    const fpad = frStyle === 'none' ? 0 : fw * 3 + 0.04;
     const css = `
       @page { size: letter; margin: 0; }
       * { box-sizing: border-box; }
-      html, body { margin: 0; background: #fff; }
-      body { font-family: ${font}; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      .sheet { display: grid; grid-template: ${grid}; width: 8.5in; height: 11in; padding: .45in; gap: ${L === 'sign' ? 0 : '.1in'}; break-after: page; overflow: hidden; }
+      html, body { margin: 0; background: ${bg}; }
+      body { font-family: ${fB.css}; color: ${cText}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .sheet { display: grid; grid-template: ${grid}; width: 8.5in; height: 11in; padding: .45in; gap: ${L === 'sign' ? 0 : '.1in'}; break-after: page; overflow: hidden; background: ${bg}; }
       .sheet:last-child { break-after: auto; }
-      .c { display: flex; flex-direction: column; align-items: ${ai}; justify-content: ${jc}; text-align: ${dz.align}; gap: ${sz('.16in', '.08in', '.04in')}; padding: ${sz('.3in', '.2in', '.1in')}; overflow: hidden; ${L === 'sign' ? '' : 'outline: 1px dashed #bbb;'} }
+      .c { display: flex; flex-direction: column; align-items: ${ai}; justify-content: ${jc}; text-align: ${dz.align}; gap: ${sz('.16in', '.08in', '.04in')}; padding: calc(${sz('.3in', '.2in', '.1in')} + ${in_(fpad)}); overflow: hidden; ${L === 'sign' ? '' : 'outline: 1px dashed #bbb;'} ${frameCss} }
       .tent { display: grid; grid-template-rows: 1fr 1fr; outline: 1px dashed #bbb; }
-      .tent .c { outline: none; } .tent .c.flip { transform: rotate(180deg); border-bottom: 1px dotted #999; }
-      .dept { font: 600 ${sz(15, 10, 8)}pt system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #555; }
-      .title { font-size: ${sz(40, 24, 15)}pt; line-height: 1.1; }
-      .sub { font-style: italic; color: #444; font-size: ${sz(17, 11, 9)}pt; }
+      .tent .c { outline: none; } .tent .c.flip { transform: rotate(180deg); }
+      .dept { font: 600 ${sz(15, 10, 8)}pt ${fB.css}; letter-spacing: .14em; text-transform: uppercase; color: ${cDept}; }
+      .title { font-family: ${fT.css}; font-size: ${sz(40, 24, 15) * (dz.font === 'script' ? 1.35 : 1)}pt; line-height: 1.1; color: ${cTitle}; ${dz.font === 'oswald' ? 'text-transform: uppercase; letter-spacing: .02em;' : ''} }
+      .sub { font-style: italic; color: ${cDept}; font-size: ${sz(17, 11, 9)}pt; }
       .q svg { width: 100%; height: auto; display: block; }
-      .call { font: 600 ${sz(20, 12, 8)}pt system-ui, sans-serif; }
-      .nfc { display: flex; align-items: center; gap: .1in; font: 600 ${sz(16, 10, 7)}pt system-ui, sans-serif; color: #222; }
-      .tap { display: grid; place-items: center; flex: none; width: ${sz(1.1, 0.6, 0.35)}in; height: ${sz(1.1, 0.6, 0.35)}in; border: 2px dashed #333; border-radius: 50%; }
+      .qf { display: flex; flex-direction: column; align-items: stretch; }
+      .qlab { font: 700 ${sz(18, 11, 7)}pt ${fB.css}; text-align: center; letter-spacing: .04em; }
+      .qf.box, .qf.rounded { border: ${sz('.09in', '.06in', '.035in')} solid ${qfColor}; background: ${qfColor}; }
+      .qf.box .q, .qf.rounded .q { background: #fff; }
+      .qf.rounded { border-radius: ${sz('.22in', '.14in', '.08in')}; overflow: hidden; }
+      .qf.rounded .q { border-radius: ${sz('.14in', '.09in', '.05in')}; overflow: hidden; }
+      .qf.box .qlab, .qf.rounded .qlab { color: ${bg === qfColor ? '#ffffff' : bg}; padding: ${sz('.08in', '.05in', '.02in')} 0 ${sz('.02in', '.01in', '0')}; }
+      .qf.banner .qlab { align-self: center; background: ${qfColor}; color: ${bg === qfColor ? '#ffffff' : bg}; border-radius: 99px; padding: ${sz('.07in .3in', '.05in .2in', '.02in .1in')}; margin-bottom: ${sz('.1in', '.06in', '.03in')}; }
+      .qf.caption .qlab { color: ${qfColor}; margin-top: ${sz('.08in', '.05in', '.02in')}; }
+      .call { font: 600 ${sz(20, 12, 8)}pt ${fB.css}; color: ${cText}; }
+      .nfc { display: flex; align-items: center; gap: .1in; font: 600 ${sz(16, 10, 7)}pt ${fB.css}; color: ${cText}; }
+      .tap { display: grid; place-items: center; flex: none; width: ${sz(1.1, 0.6, 0.35)}in; height: ${sz(1.1, 0.6, 0.35)}in; border: 2px dashed currentColor; border-radius: 50%; }
       .tap svg { width: 60%; height: 60%; }
-      .url { font: ${sz(12, 8, 7)}pt ui-monospace, monospace; color: #666; }
+      .url { font: ${sz(12, 8, 7)}pt ui-monospace, monospace; color: ${cDept}; }
       .icon { font-size: ${sz(60, 34, 18)}pt; line-height: 1; }
       .icon img { width: ${sz(1.3, 0.8, 0.45)}in; height: ${sz(1.3, 0.8, 0.45)}in; object-fit: contain; display: block; }`;
     const sheets = Array.from({ length: forPrint ? dz.copies : 1 }, () => `<div class="sheet">${cells}</div>`).join('');
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(ctx.title)} — sign</title><style>${css}</style></head><body>${sheets}${forPrint ? '<script>onload=()=>setTimeout(()=>print(),300)<\/script>' : ''}</body></html>`;
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(ctx.title)} — sign</title>${fontLink}<style>${css}</style></head><body>${sheets}${forPrint ? '<script>onload=()=>(document.fonts ? document.fonts.ready : Promise.resolve()).then(()=>setTimeout(()=>print(),300))<\/script>' : ''}</body></html>`;
   }
 
   function openQr(kind, obj, opts = {}) {
     const url = opts.url || (kind === 'tag' ? stationUrl(obj) : eventUrl(obj));
     const name = opts.label || (kind === 'tag' ? obj.name : obj.title);
     const dz = designFor(kind, obj);
-    const ctx = () => ({ url, title: kind === 'tag' ? obj.name : obj.title, dept: deptOf(kind, obj), icon: kind === 'tag' ? DPS.tagIcon(data, obj) : DPS.iconFor(data, obj) });
+    let rtLogo = {}; // the QR center picture, ready to draw
+    const ctx = () => ({ url, title: kind === 'tag' ? obj.name : obj.title, dept: deptOf(kind, obj), icon: kind === 'tag' ? DPS.tagIcon(data, obj) : DPS.iconFor(data, obj), ...rtLogo });
+    const opts_ = (m, sel) => Object.entries(m).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(typeof v === 'string' ? v : v.name)}</option>`).join('');
+    const colorIn = (k, label) => `<label>${label}<input type="color" data-k="${k}"></label>`;
     const nfc = 'NDEFReader' in window;
     $('#qrTitle').textContent = 'Sign, QR & NFC — ' + name;
     $('#qrBody').innerHTML = `
       <div class="designer">
         <div class="dz-controls">
-          <fieldset><legend>Layout</legend>
+          <details class="dz-sec" open><summary>Template &amp; theme</summary>
+            <div class="grid2">
+              <label>Template — the whole sign<select id="dTpl"></select></label>
+              <label>Theme — just the look<select id="dTheme"></select></label>
+            </div>
+            <div class="row">
+              <button class="btn sm" id="dTplSave">Save as template…</button><button class="btn sm danger" id="dTplDel" disabled>Delete template</button>
+              <button class="btn sm" id="dThemeSave">Save as theme…</button><button class="btn sm danger" id="dThemeDel" disabled>Delete theme</button>
+            </div>
+            <p class="hint">A <b>template</b> is the whole sign: paper, lines, alignment and look. A <b>theme</b> is only the look (colors, fonts, QR style, frames), so it fits any layout. Saved ones are shared with everyone who uses the manager once you publish.</p>
+          </details>
+          <details class="dz-sec" open><summary>Layout</summary>
             <div class="grid2">
               <label>Paper<select id="dLayout">
                 <option value="sign">Sign — 1 per page</option>
@@ -1284,13 +1447,44 @@
               <label>Text alignment<select id="dAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
               <label>Position on the page<select id="dValign"><option value="top">Top</option><option value="center">Middle</option><option value="bottom">Bottom</option><option value="spread">Spread out</option></select></label>
               <label>QR code size<select id="dQr"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
-              <label>Title font<select id="dFont"><option value="serif">Classic (serif)</option><option value="sans">Modern (sans-serif)</option></select></label>
             </div>
-          </fieldset>
-          <fieldset><legend>What's on it, top to bottom</legend>
+          </details>
+          <details class="dz-sec" open><summary>What's on it, top to bottom</summary>
             <div id="dParts" class="parts"></div>
             <p class="hint">Untick to hide a line. Use ↑ ↓ to move it. Department and Title follow the ${kind === 'tag' ? 'code' : 'event'} unless you type something here.</p>
-          </fieldset>
+          </details>
+          <details class="dz-sec"><summary>Colors &amp; fonts</summary>
+            <div class="grid2">
+              ${colorIn('colors.bg', 'Background')}${colorIn('colors.title', 'Title')}
+              ${colorIn('colors.dept', 'Department, subtitle &amp; web address')}${colorIn('colors.text', 'Instruction &amp; tap text')}
+              <label>Title font<select data-k="font">${opts_(FONTS)}</select></label>
+              <label>Other text font<select data-k="fontBody">${opts_(FONTS)}</select></label>
+            </div>
+            <p class="hint">A dark background prints a lot of ink; it looks best on a professional or color laser printer.</p>
+          </details>
+          <details class="dz-sec"><summary>QR code style</summary>
+            <div class="grid2">
+              ${colorIn('qr.dark', 'Code color')}${colorIn('qr.light', 'Code background')}
+              ${colorIn('qr.eyeColor', 'Corner squares color')}
+              <label>Dots<select data-k="qr.dots">${opts_(QR_DOTS)}</select></label>
+              <label>Corner squares<select data-k="qr.eyes">${opts_(QR_EYES)}</select></label>
+              <label>Picture in the middle<select data-k="qr.logo"><option value="none">None</option><option value="icon">The ${kind === 'tag' ? 'code’s' : 'event’s'} icon</option><option value="image">A picture I upload</option></select></label>
+              <label id="dLogoUp">Picture (PNG/JPG, under 1 MB)<input type="file" id="dLogoFile" accept="image/png,image/jpeg,image/webp"></label>
+              <label id="dLogoSz">Picture size<input type="range" min="12" max="28" step="1" data-k="qr.logoSize"></label>
+            </div>
+            <p class="dz-warn" id="dQrWarn" hidden></p>
+            <p class="hint">Keep the code dark on a light background. Test-scan a printed copy with a couple of phones before printing many.</p>
+          </details>
+          <details class="dz-sec"><summary>Frames</summary>
+            <div class="grid2">
+              <label>Frame around the sign<select data-k="frame.style">${opts_(FRAMES)}</select></label>
+              ${colorIn('frame.color', 'Sign frame color')}
+              <label>Sign frame thickness<select data-k="frame.width"><option value="thin">Thin</option><option value="medium">Medium</option><option value="thick">Thick</option></select></label>
+              <label>Frame around the QR code<select data-k="qrFrame.style">${opts_(QR_FRAMES)}</select></label>
+              ${colorIn('qrFrame.color', 'QR frame color')}
+              <label>QR frame label<input data-k="qrFrame.label" maxlength="40" placeholder="Scan me"></label>
+            </div>
+          </details>
           <div class="row">
             <button class="btn primary" id="dPrint">Print…</button>
             <button class="btn" id="dSave">Save this layout</button>
@@ -1316,10 +1510,29 @@
         <p class="hint">Tips: tags don't read through metal — on metal signs use “on-metal” tags. Stick the tag behind the printed tap target. Test each sign with a phone before hanging it.</p>
       </fieldset>`;
 
+    const getK = (k) => k.split('.').reduce((o, p) => (o == null ? o : o[p]), dz);
+    const setK = (k, v) => { const ps = k.split('.'), last = ps.pop(); ps.reduce((o, p) => (o[p] ||= {}), dz)[last] = v; };
     const setVals = () => {
       $('#dLayout').value = dz.layout; $('#dCopies').value = dz.copies; $('#dAlign').value = dz.align;
-      $('#dValign').value = dz.valign; $('#dQr').value = dz.qrSize; $('#dFont').value = dz.font;
+      $('#dValign').value = dz.valign; $('#dQr').value = dz.qrSize;
+      $$('#qrBody [data-k]').forEach((inp) => { const v = getK(inp.dataset.k); inp.value = v == null ? '' : v; });
+      $('#dLogoUp').style.display = dz.qr.logo === 'image' ? '' : 'none';
+      $('#dLogoSz').style.display = dz.qr.logo === 'none' ? 'none' : '';
+      const c = contrast(DPS.safeColor(dz.qr.dark, '#000000'), DPS.safeColor(dz.qr.light, '#ffffff'));
+      const w = $('#dQrWarn');
+      w.hidden = !(c.inverted || c.ratio < 4);
+      w.textContent = c.inverted ? '⚠ The code is lighter than its background. Many phones can’t scan light-on-dark codes — swap the two colors.'
+        : '⚠ The code and its background are too close in color for some phones to scan. Pick a darker code color or a lighter background.';
     };
+    const refreshLogo = async () => { rtLogo = await logoFor(dz.qr, ctx().icon); preview(); };
+    const paintPickers = (tplSel = '', themeSel = '') => {
+      const own = (id) => !String(id).startsWith('b');
+      $('#dTpl').innerHTML = '<option value="">Choose a template…</option>' + templatesAll().map((t) => `<option value="${esc(t.id)}" ${t.id === tplSel ? 'selected' : ''}>${esc(t.name)}${own(t.id) ? '' : ' (built in)'}</option>`).join('');
+      $('#dTheme').innerHTML = '<option value="">Choose a theme…</option>' + themesAll().map((t) => `<option value="${esc(t.id)}" ${t.id === themeSel ? 'selected' : ''}>${esc(t.name)}${own(t.id) ? '' : ' (built in)'}</option>`).join('');
+      $('#dTplDel').disabled = !tplSel || !own(tplSel);
+      $('#dThemeDel').disabled = !themeSel || !own(themeSel);
+    };
+    const restyle = () => { setVals(); paintParts(); refreshLogo(); };
     const paintParts = () => {
       const c = ctx();
       $('#dParts').innerHTML = dz.order.map((k, i) => `
@@ -1338,9 +1551,74 @@
     };
     let pvT;
     const preview = () => { clearTimeout(pvT); pvT = setTimeout(() => { $('#dFrame').srcdoc = signHtml(dz, ctx(), false); }, 120); };
-    setVals(); paintParts(); preview();
-    [['#dLayout', 'layout'], ['#dAlign', 'align'], ['#dValign', 'valign'], ['#dQr', 'qrSize'], ['#dFont', 'font']].forEach(([id, k]) =>
+    setVals(); paintParts(); paintPickers(); refreshLogo();
+    [['#dLayout', 'layout'], ['#dAlign', 'align'], ['#dValign', 'valign'], ['#dQr', 'qrSize']].forEach(([id, k]) =>
       ($(id).onchange = () => { dz[k] = $(id).value; preview(); }));
+    $$('#qrBody [data-k]').forEach((inp) => {
+      const on = () => {
+        const k = inp.dataset.k;
+        setK(k, inp.type === 'range' ? +inp.value : inp.value);
+        setVals();
+        if (k.startsWith('qr.logo') && k !== 'qr.logoSize') refreshLogo(); else preview();
+      };
+      inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', on);
+    });
+    $('#dLogoFile').onchange = async (ev) => {
+      const f = ev.target.files[0];
+      if (!f) return;
+      if (f.size > 1024 * 1024) return toast('Keep the picture under 1 MB.', true);
+      try { toast('Uploading picture…'); dz.qr.logoPath = await uploadBlob('icons', f, f.name); dz.qr.logo = 'image'; restyle(); toast('Picture added — test-scan the printed code.'); }
+      catch (err) { toast(err.message, true); }
+    };
+    // Themes: only the look. Templates: the whole sign (the event's own title, department and subtitle stay).
+    $('#dTheme').onchange = () => {
+      const t = themesAll().find((x) => x.id === $('#dTheme').value);
+      if (t) { applyStyle(dz, t.style); restyle(); }
+      paintPickers($('#dTpl').value, $('#dTheme').value);
+    };
+    $('#dTpl').onchange = () => {
+      const t = templatesAll().find((x) => x.id === $('#dTpl').value);
+      if (t) {
+        const base = defaultDesign(kind, obj), d = clone(t.design);
+        const keepText = { title: dz.text.title, dept: dz.text.dept, sub: dz.text.sub };
+        const theme = d.theme ? (themesAll().find((x) => x.id === d.theme) || {}).style : null;
+        Object.assign(dz, { layout: d.layout || base.layout, copies: dz.copies, align: d.align || base.align, valign: d.valign || base.valign, qrSize: d.qrSize || base.qrSize });
+        dz.order = Array.isArray(d.order) && d.order.length ? [...d.order.filter((k) => base.order.includes(k)), ...base.order.filter((k) => !d.order.includes(k))] : base.order;
+        dz.show = { ...base.show, ...(d.show || {}) };
+        dz.text = { ...base.text, ...(d.text || {}), ...keepText };
+        applyStyle(dz, theme || Object.fromEntries(STYLE_KEYS.map((k) => [k, d[k]]).filter(([, v]) => v != null)));
+        setVals(); paintParts(); refreshLogo();
+      }
+      paintPickers($('#dTpl').value, '');
+    };
+    const ask = (q, def) => { const v = prompt(q, def); return v && v.trim() ? v.trim().slice(0, 60) : ''; };
+    $('#dThemeSave').onclick = () => {
+      const name = ask('Name for this theme (colors, fonts, QR style and frames):', '');
+      if (!name) return;
+      const style = clone(Object.fromEntries(STYLE_KEYS.map((k) => [k, dz[k]])));
+      LOGO_KEYS.forEach((k) => delete style.qr[k]);
+      const t = { id: 'th' + Date.now().toString(36), name, style };
+      (data.settings.signThemes ||= []).push(t);
+      setDirty(true); paintPickers('', t.id); toast(`Theme “${name}” saved — publish to share it.`);
+    };
+    $('#dTplSave').onclick = () => {
+      const name = ask('Name for this template (the whole sign — each event keeps its own title):', '');
+      if (!name) return;
+      const d = clone({ layout: dz.layout, align: dz.align, valign: dz.valign, qrSize: dz.qrSize, order: dz.order, show: dz.show, text: { call: dz.text.call, tap: dz.text.tap }, ...Object.fromEntries(STYLE_KEYS.map((k) => [k, dz[k]])) });
+      const t = { id: 'tp' + Date.now().toString(36), name, design: d };
+      (data.settings.signTemplates ||= []).push(t);
+      setDirty(true); paintPickers(t.id, ''); toast(`Template “${name}” saved — publish to share it.`);
+    };
+    $('#dThemeDel').onclick = () => {
+      const id = $('#dTheme').value, list = data.settings.signThemes || [], t = list.find((x) => x.id === id);
+      if (!t || !confirm(`Delete the theme “${t.name}”? Signs already saved keep their look.`)) return;
+      data.settings.signThemes = list.filter((x) => x.id !== id); setDirty(true); paintPickers();
+    };
+    $('#dTplDel').onclick = () => {
+      const id = $('#dTpl').value, list = data.settings.signTemplates || [], t = list.find((x) => x.id === id);
+      if (!t || !confirm(`Delete the template “${t.name}”? Signs already saved keep their layout.`)) return;
+      data.settings.signTemplates = list.filter((x) => x.id !== id); setDirty(true); paintPickers();
+    };
     $('#dCopies').oninput = () => (dz.copies = Math.max(1, Math.min(50, +$('#dCopies').value || 1)));
     $('#dPrint').onclick = () => {
       const w = window.open('', '_blank');
@@ -1349,15 +1627,16 @@
       if (opts.onWrite) opts.onWrite();
     };
     $('#dSave').onclick = () => { obj.design = JSON.parse(JSON.stringify(dz)); setDirty(true); toast('Layout saved — click Publish changes to keep it.'); };
-    $('#dReset').onclick = () => { Object.assign(dz, defaultDesign(kind, obj)); setVals(); paintParts(); preview(); };
+    $('#dReset').onclick = () => { Object.assign(dz, defaultDesign(kind, obj)); paintPickers(); restyle(); };
 
     $('#qCopy').onclick = () => navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast('Copy failed', true));
     const fname = slugify(name) || 'qr';
-    $('#qSvg').onclick = () => download(new Blob([qrSvg(url, 1024)], { type: 'image/svg+xml' }), fname + '-qr.svg');
+    const styledQr = (px) => qrSvg(url, px, { ...dz.qr, ...rtLogo });
+    $('#qSvg').onclick = () => download(new Blob([styledQr(1024)], { type: 'image/svg+xml' }), fname + '-qr.svg');
     $('#qPng').onclick = () => {
       const img = new Image();
       img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 1200; c.getContext('2d').drawImage(img, 0, 0, 1200, 1200); c.toBlob((b) => download(b, fname + '-qr.png')); };
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(url, 1200));
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(styledQr(1200));
     };
     if (nfc) { $('#nWrite').onclick = () => writeTags(url, opts.onWrite); $('#nStop').onclick = stopTags; }
     $('#qrDlg').showModal();
