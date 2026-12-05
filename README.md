@@ -13,6 +13,10 @@ QR codes and NFC tags that open a digital program, playbill or schedule on a pat
 | **JPG / PNG / WebP** | Shown as pages. Pick several images at once to make one multi-page document. |
 | **.txt / .md**, or typed text | Formatted text. A line starting with `# ` becomes a heading. |
 | **Link** | A button to an outside page, such as tickets or a donation form. |
+| **Flip book** (PDF, Word .docx, JPG/PNG/WebP/GIF) | A book patrons page through: swipe, tap the edges or use the arrow keys. Two-page spreads on tablets and computers, one page at a time on phones, with zoom, full screen and a page list. |
+
+### Flip books
+In the event editor click **＋ Flip book**, drop in one or more files (they're joined in order), check the preview, then **Add to event**. Pages are made in your browser and stored as images, so they open fast on phones. Word files are laid out as **Program booklet (5.5 × 8.5 in)**, Letter or A4 pages. An uploaded PDF, Word file or set of images can also be turned into a flip book with **📖 Make it a flip book** on its row. The tab keeps its link, and a single PDF or Word source stays downloadable.
 
 Old `.doc`, PowerPoint, Publisher, InDesign and Pages files can't be shown on phones. Export them to PDF first (File → Save As / Export → PDF).
 
@@ -57,7 +61,8 @@ To swap in a revised program: Edit → ✕ the old file → Upload the new one �
 ```
 index.html            patron viewer
 admin.html            Program Manager
-assets/               styles, scripts, bundled libraries (pdf.js, mammoth, DOMPurify, qrcode-generator; no CDN needed)
+assets/               styles, scripts, bundled libraries (pdf.js, mammoth, DOMPurify, html2canvas, qrcode-generator; no CDN needed)
+assets/flipbook.*     flip book maker (manager) and page-turn viewer (patrons)
 data/events.json      all events, stations and settings (Settings → Download to back up)
 files/<event-id>/     uploaded documents
 ```

@@ -234,3 +234,18 @@ legend + * { clear: both; }
 .badge.due { background: var(--curtain); color: #fff; }
 @media (max-width: 900px) { .tg-grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 520px) { .tg-grid { grid-template-columns: 1fr; } }
+
+/* Flip Book Maker */
+.fbm-drop { border: 2px dashed var(--line); border-radius: 14px; padding: 22px 16px; text-align: center; color: var(--dim); transition: border-color .15s, background .15s; }
+.fbm-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--text); }
+.fbm-drop .big { font-size: 2rem; line-height: 1; margin-bottom: 6px; }
+.fbm-files { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.fbm-files li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--bg); }
+.fbm-files .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fbm-files .nm small { color: var(--dim); margin-left: 6px; }
+.fbm-files .ctl { display: flex; gap: 4px; }
+.fbm-opts { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0 6px; align-items: end; }
+.fbm-opts label { display: grid; gap: 4px; font-size: .85rem; min-width: 170px; flex: 1; }
+.fbm-preview { margin-top: 14px; padding: 16px 0 6px; border-radius: 14px; background: var(--bg); }
+.fbm-preview .fb-hint { display: none; }
+.doc-row .flip-it { margin-top: 2px; justify-self: start; }

@@ -383,7 +383,7 @@
 
   /* ---------------- event editor ---------------- */
   let ed = null;
-  const DOC_ICON = { pdf: '📕', word: '📘', images: '🖼️', link: '🔗', text: '📝' };
+  const DOC_ICON = { pdf: '📕', word: '📘', images: '🖼️', link: '🔗', text: '📝', flipbook: '📖' };
 
   function openEditor(ev) {
     const isNew = !ev;
@@ -451,11 +451,12 @@
         </div>
         <div class="row" style="margin-top:8px">
           <button class="btn primary" id="addFile">＋ Upload file</button>
+          <button class="btn primary" id="addFlip">＋ Flip book</button>
           <button class="btn" id="addText">＋ Type text</button>
           <button class="btn" id="addLink">＋ Link</button>
           <input type="file" id="filePick" hidden multiple accept=".pdf,.docx,.doc,.rtf,.odt,.pages,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.gif,.txt,.md,application/pdf,image/*,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
         </div>
-        <p class="hint">PDF (best for designed programs), Word .docx, JPG/PNG/WebP images, or .txt. Each file becomes its own tab — e.g. Program, Playbill, Schedule.</p>
+        <p class="hint">PDF (best for designed programs), Word .docx, JPG/PNG/WebP images, or .txt. Each file becomes its own tab — e.g. Program, Playbill, Schedule. <b>Flip book</b> turns a PDF, Word file or images into pages patrons turn like a printed program.</p>
         <div id="upStatus" class="hint"></div>
       </fieldset>
       <fieldset><legend>Cover image (optional)</legend>
@@ -544,6 +545,7 @@
         $('#upStatus').textContent = 'Uploaded. Click Done, then Publish changes.';
       } catch (err) { $('#upStatus').innerHTML = `<span class="warn-text">${esc(err.message)}</span>`; }
     };
+    $('#addFlip').onclick = () => openFlipMaker({ label: $('#fNextLabel').value.trim() });
     $('#addText').onclick = () => { e.docs.push({ id: uid('d'), type: 'text', label: $('#fNextLabel').value.trim() || 'Notes', body: '' }); $('#fNextLabel').value = ''; paintDocs(); };
     $('#addLink').onclick = () => { e.docs.push({ id: uid('d'), type: 'link', label: $('#fNextLabel').value.trim() || 'Tickets', url: 'https://', note: '' }); $('#fNextLabel').value = ''; paintDocs(); };
     $('#coverBtn').onclick = () => $('#coverPick').click();
@@ -590,6 +592,8 @@
       if (d.type === 'pdf') extra = `<div class="file">${esc(d.file || d.path)}</div>`;
       if (d.type === 'word') extra = `<div class="file">${esc(d.file || '')} → shown as a web page${d.convertNote ? ' · ' + esc(d.convertNote) : ''}. Patrons can also download the original.</div>`;
       if (d.type === 'images') extra = `<div class="file">${(d.pages || []).length} image(s)</div>`;
+      if (d.type === 'flipbook') extra = `<div class="file">Flip book, ${(d.pages || []).length} page(s)${d.file ? ' from ' + esc(d.file) : ''}${d.convertNote ? ' · ' + esc(d.convertNote) : ''}</div>`;
+      if (['pdf', 'word', 'images'].includes(d.type)) extra += `<button class="btn sm flip-it" data-flip="${i}" title="Turn this into a flip book with page-turning">📖 Make it a flip book</button>`;
       if (d.type === 'link') extra = `<input data-k="url" data-i="${i}" value="${esc(d.url)}" placeholder="https://…"><input data-k="note" data-i="${i}" value="${esc(d.note || '')}" placeholder="Short note (optional)">`;
       if (d.type === 'text') extra = `<textarea data-k="body" data-i="${i}" placeholder="Type here. Start a line with '# ' to make a heading. Leave a blank line between paragraphs.">${esc(d.body || '')}</textarea>`;
       return `<div class="doc-row"><div class="kind" title="${esc(d.type)}">${DOC_ICON[d.type] || '📄'}</div>
@@ -602,6 +606,178 @@
     $$('[data-k]', list).forEach((inp) => inp.addEventListener('input', () => (e.docs[+inp.dataset.i][inp.dataset.k] = inp.value)));
     $$('[data-mv]', list).forEach((b) => (b.onclick = () => { const i = +b.dataset.i, j = i + +b.dataset.mv; [e.docs[i], e.docs[j]] = [e.docs[j], e.docs[i]]; paintDocs(); }));
     $$('[data-rm]', list).forEach((b) => (b.onclick = () => { if (confirm('Remove this document?')) { e.docs.splice(+b.dataset.rm, 1); paintDocs(); } }));
+    $$('[data-flip]', list).forEach((b) => (b.onclick = () => flipFromDoc(+b.dataset.flip, b)));
+  }
+
+  /* ---------------- Flip Book Maker ---------------- */
+  // Turns PDF, Word and image files into page images (DPSFlip.make), previews them, then uploads them as a
+  // "flipbook" document: { type: 'flipbook', pages: [paths], sizes: [[w, h]], original?, file? }.
+  let fm = null;
+  const fmtMB = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+  const KIND_ICON = { pdf: '📕', word: '📘', image: '🖼️' };
+
+  function openFlipMaker(opts = {}) {
+    fm = { files: [...(opts.files || [])], label: opts.label || '', replace: opts.replace ?? -1, originalPath: opts.originalPath || '', result: null, urls: [], view: null, busy: false };
+    $('#flipBody').innerHTML = `
+      <div class="fbm-drop" id="fbmDrop"><div class="big">📖</div>
+        Drop a PDF, Word (.docx), JPG or PNG here, or <button class="btn sm" id="fbmPickBtn">choose files</button>
+        <input type="file" id="fbmPick" hidden multiple accept="${DPSFlip.ACCEPT}">
+        <p class="hint">Several files are joined into one book, in the order listed. A single picture makes a one-page book.</p></div>
+      <ol class="fbm-files" id="fbmFiles"></ol>
+      <div class="fbm-opts">
+        <label>Tab label<input id="fbmLabel" list="labelList" placeholder="Program" value="${esc(fm.label)}"></label>
+        <label>Sharpness<select id="fbmQuality"><option value="standard">Standard (smaller, faster on phones)</option><option value="high">High (fine print, larger files)</option></select></label>
+        <label id="fbmPaperWrap" hidden>Page size for Word files<select id="fbmPaper">${Object.entries(DPSFlip.PAPER).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select></label>
+        <button class="btn primary" id="fbmMake">Make flip book</button>
+      </div>
+      <div id="fbmStatus" class="hint"></div>
+      <div class="fbm-preview" id="fbmPreview" hidden></div>`;
+    $('#flipMsg').textContent = '';
+    $('#fbmPickBtn').onclick = (ev) => { ev.preventDefault(); $('#fbmPick').click(); };
+    $('#fbmPick').onchange = () => { addFlipFiles([...$('#fbmPick').files]); $('#fbmPick').value = ''; };
+    const drop = $('#fbmDrop');
+    drop.addEventListener('dragover', (ev) => { ev.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (ev) => { ev.preventDefault(); drop.classList.remove('over'); addFlipFiles([...ev.dataTransfer.files]); });
+    $('#fbmLabel').oninput = () => (fm.label = $('#fbmLabel').value);
+    $('#fbmQuality').onchange = $('#fbmPaper').onchange = () => clearFlipResult();
+    $('#fbmMake').onclick = makeFlip;
+    paintFlipFiles();
+    $('#flipDlg').showModal();
+    if (fm.files.length) makeFlip();
+  }
+
+  function addFlipFiles(files) {
+    const bad = files.filter((f) => !DPSFlip.kindOf(f));
+    if (bad.length) $('#fbmStatus').innerHTML = `<span class="warn-text">${esc(bad.map((f) => f.name).join(', '))}: use PDF, Word (.docx), JPG, PNG, WebP or GIF. Export other formats to PDF first.</span>`;
+    fm.files.push(...files.filter((f) => DPSFlip.kindOf(f)));
+    if (!fm.files.some((f) => f.__existing)) fm.originalPath = '';
+    clearFlipResult();
+    paintFlipFiles();
+  }
+
+  function paintFlipFiles() {
+    const ul = $('#fbmFiles');
+    ul.innerHTML = fm.files.map((f, i) => `<li><span>${KIND_ICON[DPSFlip.kindOf(f)] || '📄'}</span>
+      <span class="nm">${esc(f.name)}<small>${fmtMB(f.size)}</small></span>
+      <span class="ctl"><button class="btn sm" data-fmv="-1" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
+      <button class="btn sm" data-fmv="1" data-i="${i}" ${i === fm.files.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
+      <button class="btn sm danger" data-frm="${i}" aria-label="Remove">✕</button></span></li>`).join('');
+    $$('[data-fmv]', ul).forEach((b) => (b.onclick = () => { const i = +b.dataset.i, j = i + +b.dataset.fmv; [fm.files[i], fm.files[j]] = [fm.files[j], fm.files[i]]; clearFlipResult(); paintFlipFiles(); }));
+    $$('[data-frm]', ul).forEach((b) => (b.onclick = () => { fm.files.splice(+b.dataset.frm, 1); clearFlipResult(); paintFlipFiles(); }));
+    $('#fbmPaperWrap').hidden = !fm.files.some((f) => DPSFlip.kindOf(f) === 'word');
+    $('#fbmMake').disabled = !fm.files.length || fm.busy;
+  }
+
+  function clearFlipResult() {
+    if (!fm) return;
+    if (fm.view) { fm.view.destroy(); fm.view = null; }
+    fm.urls.forEach((u) => URL.revokeObjectURL(u));
+    fm.urls = []; fm.result = null;
+    $('#fbmPreview').hidden = true; $('#fbmPreview').innerHTML = '';
+    $('#flipAdd').disabled = true;
+  }
+
+  async function makeFlip() {
+    if (!fm || !fm.files.length || fm.busy) return;
+    clearFlipResult();
+    fm.busy = true; paintFlipFiles();
+    const st = (m) => ($('#fbmStatus').innerHTML = esc(m) + '<div class="progress"><i></i></div>');
+    try {
+      const out = await DPSFlip.make(fm.files, { quality: $('#fbmQuality').value, paper: $('#fbmPaper').value, onStatus: (m) => st('Making pages — ' + m) });
+      if (!fm) return;
+      fm.result = out;
+      fm.urls = out.pages.map((p) => URL.createObjectURL(p.blob));
+      const total = out.pages.reduce((a, p) => a + p.blob.size, 0);
+      $('#fbmStatus').textContent = `${out.pages.length} page(s), ${fmtMB(total)} in all.${out.warnings ? ` ${out.warnings} Word formatting item(s) were simplified.` : ''} Check the preview, then click Add to event.`;
+      $('#fbmPreview').hidden = false;
+      fm.view = DPSFlip.view($('#fbmPreview'), { pages: fm.urls, sizes: out.pages.map((p) => [p.w, p.h]), label: fm.label || 'Program' });
+      $('#flipAdd').disabled = false;
+    } catch (err) {
+      $('#fbmStatus').innerHTML = `<span class="warn-text">${esc(err.message || String(err))}</span>`;
+    } finally {
+      if (fm) { fm.busy = false; paintFlipFiles(); }
+    }
+  }
+
+  async function addFlip() {
+    if (!fm || !fm.result || !ed) return;
+    const e = ed.ev, r = fm.result, btn = $('#flipAdd');
+    const id = uid('d');
+    btn.disabled = true; $('#flipCancel').disabled = true;
+    const uploaded = [];
+    try {
+      const pages = new Array(r.pages.length);
+      let done = 0, next = 0;
+      const worker = async () => {
+        while (next < r.pages.length) {
+          const i = next++;
+          const path = await uploadBlob(e.id, r.pages[i].blob, `${id}-p${String(i + 1).padStart(3, '0')}.jpg`);
+          pages[i] = path; uploaded.push(path);
+          $('#flipMsg').textContent = `Uploading page ${++done} of ${r.pages.length}…`;
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+      // Keep the source file downloadable when the book came from one PDF or Word file.
+      const docs = fm.files.filter((f) => DPSFlip.kindOf(f) !== 'image');
+      let original = '';
+      if (fm.files.length === 1 && docs.length === 1) {
+        original = fm.originalPath || (await uploadBlob(e.id, docs[0], docs[0].name));
+        if (!fm.originalPath) uploaded.push(original);
+      }
+      const label = (fm.label || '').trim() || (fm.replace >= 0 ? e.docs[fm.replace].label : (e.docs.length ? 'Program book' : 'Program'));
+      const d = { id, type: 'flipbook', label, pages, sizes: r.pages.map((p) => [p.w, p.h]),
+        ...(original ? { original } : {}), file: fm.files.map((f) => f.name).join(', ').slice(0, 200),
+        ...(r.warnings ? { convertNote: `${r.warnings} formatting item(s) simplified` } : {}) };
+      if (fm.replace >= 0) { d.id = e.docs[fm.replace].id; e.docs[fm.replace] = d; } // keep the tab's link (?d=…)
+      else e.docs.push(d);
+      ed.uploaded.push(...uploaded);
+      $('#fNextLabel').value = '';
+      $('#upStatus').textContent = 'Flip book added. Click Done, then Publish changes.';
+      paintDocs();
+      closeFlip();
+    } catch (err) {
+      deleteFiles(uploaded);
+      $('#flipMsg').innerHTML = `<span class="warn-text">${esc(err.message)}</span>`;
+      btn.disabled = false;
+    } finally { $('#flipCancel').disabled = false; }
+  }
+
+  function closeFlip() {
+    if (!fm || fm.busy) return false;
+    clearFlipResult();
+    fm = null;
+    $('#flipDlg').close();
+    return true;
+  }
+  $('#flipAdd').onclick = addFlip;
+  $('#flipCancel').onclick = () => closeFlip();
+  $('#flipDlg').addEventListener('cancel', (ev) => { ev.preventDefault(); if (!document.querySelector('.fb.expanded, .fb-zoom')) closeFlip(); });
+  $('#flipDlg .x').onclick = (ev) => { ev.preventDefault(); closeFlip(); };
+
+  // "Make it a flip book" on an uploaded PDF, Word file or images: fetch the stored files and convert them.
+  async function flipFromDoc(i, btn) {
+    const d = ed.ev.docs[i];
+    const grab = async (path, name) => {
+      const r = await fetch(fileUrl(path), { cache: 'no-cache' });
+      if (!r.ok) throw new Error(`Couldn’t fetch ${name} (${r.status}).`);
+      const b = await r.blob();
+      const f = new File([b], name, { type: b.type });
+      f.__existing = true;
+      return f;
+    };
+    const baseName = (p) => String(p || '').split('/').pop().replace(/^\d{14}-/, '');
+    btn.disabled = true; btn.textContent = 'Fetching…';
+    try {
+      let files = [], originalPath = '';
+      if (d.type === 'pdf') { files = [await grab(d.path, d.file || baseName(d.path))]; originalPath = d.path; }
+      else if (d.type === 'word') {
+        if (!d.original) throw new Error('The original Word file isn’t stored for this document. Upload it again with ＋ Flip book.');
+        files = [await grab(d.original, d.file || baseName(d.original))]; originalPath = d.original;
+      } else if (d.type === 'images') files = await Promise.all((d.pages || []).map((p) => grab(p, baseName(p))));
+      openFlipMaker({ files, label: d.label, replace: i, originalPath });
+    } catch (err) { toast(err.message, true); }
+    finally { btn.disabled = false; btn.textContent = '📖 Make it a flip book'; }
   }
 
   function closeEditor(save) {

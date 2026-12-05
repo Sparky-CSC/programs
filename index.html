@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#110f13">
 <title>Digital Programs</title>
 <link rel="stylesheet" href="assets/base.css?v=20261204i">
+<link rel="stylesheet" href="assets/flipbook.css?v=20261204f">
 <style>
   body { min-height: 100vh; display: flex; flex-direction: column; }
   .site {
@@ -84,6 +85,9 @@
   .notice h2 { font-family: var(--display); font-weight: 400; font-size: 1.7rem; margin: 6px 0 8px; }
   .preview-banner { background: var(--accent); color: var(--accent-ink); text-align: center; padding: 7px 12px; font-size: .86rem; font-weight: 600; }
   .dim-mode main { filter: brightness(.7); }
+  .dim-mode .fb.expanded, .dim-mode .fb-zoom { filter: brightness(.7); }
+  body { overflow-x: clip; }
+  .doc.fb-doc { width: min(100vw, 1500px); margin-left: calc(50% - min(50vw, 750px)); }
 </style>
 </head>
 <body>
@@ -99,6 +103,7 @@
 <footer id="footer"></footer>
 
 <script src="assets/common.js?v=20261204i"></script>
+<script src="assets/flipbook.js?v=20261204f"></script>
 <script>
 (() => {
   const { esc, safeUrl, safeColor, availability } = DPS;
@@ -225,6 +230,7 @@
   }
 
   let currentEv = null;
+  let flip = null; // the flip book on screen, if any
   function renderEvent(ev, isPreview) {
     currentEv = ev;
     const color = safeColor(ev.accent, '#a12b3b');
@@ -271,6 +277,14 @@
     }
     const el = document.getElementById('doc');
     stopPdf();
+    if (flip) { flip.destroy(); flip = null; }
+    el.classList.toggle('fb-doc', d.type === 'flipbook');
+    if (d.type === 'flipbook') {
+      const pages = (d.pages || []).map(safePath).filter(Boolean);
+      const dl = safePath(d.original);
+      flip = DPSFlip.view(el, { pages, sizes: d.sizes, label: d.label, download: dl, downloadName: d.file || '' });
+      return;
+    }
     if (d.type === 'pdf') return renderPdf(d, el);
     if (d.type === 'images') {
       const pages = (d.pages || []).map(safePath).filter(Boolean);
