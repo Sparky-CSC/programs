@@ -6,7 +6,6 @@
 <meta name="theme-color" content="#110f13">
 <title>Digital Programs</title>
 <link rel="stylesheet" href="assets/base.css?v=20261204i">
-<link rel="stylesheet" href="assets/flipbook.css?v=20261204f">
 <style>
   body { min-height: 100vh; display: flex; flex-direction: column; }
   .site {
@@ -85,9 +84,22 @@
   .notice h2 { font-family: var(--display); font-weight: 400; font-size: 1.7rem; margin: 6px 0 8px; }
   .preview-banner { background: var(--accent); color: var(--accent-ink); text-align: center; padding: 7px 12px; font-size: .86rem; font-weight: 600; }
   .dim-mode main { filter: brightness(.7); }
-  .dim-mode .fb.expanded, .dim-mode .fb-zoom { filter: brightness(.7); }
-  body { overflow-x: clip; }
-  .doc.fb-doc { width: min(100vw, 1500px); margin-left: calc(50% - min(50vw, 750px)); }
+  .doc-bar .save-hint { font-size: .8rem; }
+  /* "Save as PDF": print just the document, black on white */
+  @media print {
+    @page { margin: 0.6in; }
+    html, body { background: #fff !important; }
+    body * { color: #000 !important; background: transparent !important; box-shadow: none !important; text-shadow: none !important; }
+    header.site, footer, .tabs, .doc-bar, .preview-banner, .hero-ico, .hero .cover { display: none !important; }
+    .dim-mode main { filter: none; }
+    .hero { padding: 0 0 12px !important; text-align: left; border: 0 !important; }
+    .hero h1 { font-size: 24pt; margin: 0 0 4pt; }
+    .text-doc, .word-doc { max-width: none; padding: 0; font-size: 11pt; }
+    .word-doc td, .word-doc th { border-bottom: 1px solid #999; }
+    .imgs { padding: 0; gap: 0; }
+    .imgs img { max-height: 9.5in; width: auto; max-width: 100%; border-radius: 0; break-after: page; }
+    .imgs img:last-child { break-after: auto; }
+  }
 </style>
 </head>
 <body>
@@ -103,7 +115,6 @@
 <footer id="footer"></footer>
 
 <script src="assets/common.js?v=20261204i"></script>
-<script src="assets/flipbook.js?v=20261204j"></script>
 <script>
 (() => {
   const { esc, safeUrl, safeColor, availability } = DPS;
@@ -230,7 +241,6 @@
   }
 
   let currentEv = null;
-  let flip = null; // the flip book on screen, if any
   function renderEvent(ev, isPreview) {
     currentEv = ev;
     const color = safeColor(ev.accent, '#a12b3b');
@@ -264,6 +274,27 @@
     openDoc(docs, start, false);
   }
 
+  // Patron downloads: PDFs download straight from storage; other kinds are saved through the print screen.
+  const canDownload = () => !(currentEv && currentEv.noDownload);
+  const dlName = (d, ext) => (DPS.slugify(((currentEv && currentEv.title) || '') + ' ' + (d.label || '')) || 'program') + ext;
+  const dlUrl = (url, name) => (url.startsWith(DPS.STORE) ? url + '?download=' + encodeURIComponent(name) : url);
+  function saveBar(d, extra = '') {
+    if (!canDownload()) return extra ? `<div class="doc-bar"><span></span>${extra}</div>` : '';
+    return `<div class="doc-bar"><span class="muted save-hint">Opens your print screen — choose “Save as PDF”.</span><span class="group">${extra}<button class="btn sm primary" data-save="1">Save as PDF</button></span></div>`;
+  }
+  function wireSave(d) {
+    const b = document.querySelector('[data-save]');
+    if (!b) return;
+    b.onclick = () => {
+      const t = document.title;
+      document.title = [currentEv && currentEv.title, d.label].filter(Boolean).join(' - '); // most browsers name the PDF after the page title
+      const back = () => { document.title = t; window.removeEventListener('afterprint', back); };
+      window.addEventListener('afterprint', back);
+      window.print();
+      setTimeout(back, 60000);
+    };
+  }
+
   function openDoc(docs, i, user) {
     const d = docs[i];
     app.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(+b.dataset.i === i)));
@@ -277,18 +308,14 @@
     }
     const el = document.getElementById('doc');
     stopPdf();
-    if (flip) { flip.destroy(); flip = null; }
-    el.classList.toggle('fb-doc', d.type === 'flipbook');
-    if (d.type === 'flipbook') {
-      const pages = (d.pages || []).map(safePath).filter(Boolean);
-      const dl = safePath(d.original);
-      flip = DPSFlip.view(el, { pages, sizes: d.sizes, label: d.label, download: dl, downloadName: d.file || '' });
-      return;
-    }
     if (d.type === 'pdf') return renderPdf(d, el);
     if (d.type === 'images') {
       const pages = (d.pages || []).map(safePath).filter(Boolean);
-      el.innerHTML = `<div class="imgs">${pages.map((p, n) => `<img src="${esc(p)}" loading="${n < 2 ? 'eager' : 'lazy'}" alt="${esc(d.label)} page ${n + 1}">`).join('')}</div>`;
+      el.innerHTML = `${saveBar(d)}<div class="imgs">${pages.map((p, n) => `<img src="${esc(p)}" loading="${n < 2 ? 'eager' : 'lazy'}" alt="${esc(d.label)} page ${n + 1}">`).join('')}</div>`;
+      // Load every page before printing, or lazy pages come out blank.
+      const sb = el.querySelector('[data-save]');
+      if (sb) sb.addEventListener('click', () => el.querySelectorAll('img').forEach((im) => (im.loading = 'eager')), { capture: true });
+      wireSave(d);
       return;
     }
     if (d.type === 'word') return renderWord(d, el);
@@ -308,7 +335,8 @@
         }
         return `<p>${esc(b)}</p>`;
       }).join('');
-      el.innerHTML = `<div class="text-doc">${blocks}</div>`;
+      el.innerHTML = `${saveBar(d)}<div class="text-doc">${blocks}</div>`;
+      wireSave(d);
       return;
     }
     el.innerHTML = `<div class="empty">This item can’t be shown.</div>`;
@@ -328,7 +356,8 @@
   }
   async function renderWord(d, el) {
     const path = safePath(d.path), orig = safePath(d.original);
-    el.innerHTML = `<div class="doc-bar"><span></span>${orig ? `<a class="btn sm" href="${esc(orig)}" download>Download Word file</a>` : ''}</div><div class="word-doc" id="wd"><div class="loading">Opening ${esc(d.label)}…</div></div>`;
+    el.innerHTML = `${saveBar(d, orig ? `<a class="btn sm" href="${esc(dlUrl(orig, dlName(d, '.docx')))}" download>Word file</a>` : '')}<div class="word-doc" id="wd"><div class="loading">Opening ${esc(d.label)}…</div></div>`;
+    wireSave(d);
     try {
       const [purify, html] = await Promise.all([loadPurify(), fetch(path, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(); return r.text(); })]);
       const box = document.getElementById('wd');
@@ -376,6 +405,7 @@
           <button class="btn sm" id="zOut" aria-label="Zoom out">−</button>
           <button class="btn sm" id="zIn" aria-label="Zoom in">+</button>
           <a class="btn sm" href="${esc(path)}" target="_blank" rel="noopener">Open PDF</a>
+          ${canDownload() ? `<a class="btn sm primary" href="${esc(dlUrl(path, dlName(d, '.pdf')))}" download="${esc(dlName(d, '.pdf'))}">Download PDF</a>` : ''}
         </span>
       </div>
       <div class="pdf-scroll"><div class="pdf-pages" id="pages"><div class="loading">Opening ${esc(d.label)}…</div></div></div>`;

@@ -383,7 +383,7 @@
 
   /* ---------------- event editor ---------------- */
   let ed = null;
-  const DOC_ICON = { pdf: '📕', word: '📘', images: '🖼️', link: '🔗', text: '📝', flipbook: '📖' };
+  const DOC_ICON = { pdf: '📕', word: '📘', images: '🖼️', link: '🔗', text: '📝' };
 
   function openEditor(ev) {
     const isNew = !ev;
@@ -437,6 +437,7 @@
           <button class="btn sm" data-exp="eod">end of that day</button>
           <button class="btn sm" data-exp="clear">never</button></div>
         <p class="hint">Times are Central (this computer's clock). Leave “opens” blank to show it right away. After it expires, the same QR code shows the next program instead.</p>
+        <label style="flex-direction:row;align-items:center;gap:8px;color:var(--text);margin-top:6px"><input type="checkbox" id="fNoDl"> Don't offer patrons a PDF download of this program (they can still read it on the page)</label>
       </fieldset>
       <fieldset><legend>Reusable QR codes &amp; NFC tags</legend>
         <p class="hint" style="margin:0 0 8px">Tick the printed codes this program should appear on. While it's live, scanning or tapping that code opens it.</p>
@@ -451,12 +452,11 @@
         </div>
         <div class="row" style="margin-top:8px">
           <button class="btn primary" id="addFile">＋ Upload file</button>
-          <button class="btn primary" id="addFlip">＋ Flip book</button>
           <button class="btn" id="addText">＋ Type text</button>
           <button class="btn" id="addLink">＋ Link</button>
           <input type="file" id="filePick" hidden multiple accept=".pdf,.docx,.doc,.rtf,.odt,.pages,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.gif,.txt,.md,application/pdf,image/*,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
         </div>
-        <p class="hint">PDF (best for designed programs), Word .docx, JPG/PNG/WebP images, or .txt. Each file becomes its own tab — e.g. Program, Playbill, Schedule. <b>Flip book</b> turns a PDF, Word file or images into pages patrons turn like a printed program, keeping the document’s fonts, colors and layout.</p>
+        <p class="hint">PDF (best for designed programs), Word .docx, JPG/PNG/WebP images, or .txt. Each file becomes its own tab — e.g. Program, Playbill, Schedule.</p>
         <div id="upStatus" class="hint"></div>
       </fieldset>
       <fieldset><legend>Cover image (optional)</legend>
@@ -505,6 +505,8 @@
       $('#fUntil').value = toLocalInput(e.showUntil, true);
     }));
     $('#fStatus').onchange = () => (e.status = $('#fStatus').value);
+    $('#fNoDl').checked = !!e.noDownload;
+    $('#fNoDl').onchange = () => { if ($('#fNoDl').checked) e.noDownload = true; else delete e.noDownload; };
     $('#fSlug').addEventListener('input', () => { ed.slugTouched = true; e.slug = slugify($('#fSlug').value); slugHint(); });
     $('#fSlug').addEventListener('change', () => ($('#fSlug').value = e.slug));
     slugHint();
@@ -545,7 +547,6 @@
         $('#upStatus').textContent = 'Uploaded. Click Done, then Publish changes.';
       } catch (err) { $('#upStatus').innerHTML = `<span class="warn-text">${esc(err.message)}</span>`; }
     };
-    $('#addFlip').onclick = () => openFlipMaker({ label: $('#fNextLabel').value.trim() });
     $('#addText').onclick = () => { e.docs.push({ id: uid('d'), type: 'text', label: $('#fNextLabel').value.trim() || 'Notes', body: '' }); $('#fNextLabel').value = ''; paintDocs(); };
     $('#addLink').onclick = () => { e.docs.push({ id: uid('d'), type: 'link', label: $('#fNextLabel').value.trim() || 'Tickets', url: 'https://', note: '' }); $('#fNextLabel').value = ''; paintDocs(); };
     $('#coverBtn').onclick = () => $('#coverPick').click();
@@ -590,11 +591,8 @@
     list.innerHTML = e.docs.map((d, i) => {
       let extra = '';
       if (d.type === 'pdf') extra = `<div class="file">${esc(d.file || d.path)}</div>`;
-      if (d.type === 'word') extra = `<div class="file">${esc(d.file || '')} → shown as a web page${d.convertNote ? ' · ' + esc(d.convertNote) : ''}. Patrons can also download the original. To keep Word’s fonts, colors and layout, make it a flip book.</div>`;
+      if (d.type === 'word') extra = `<div class="file">${esc(d.file || '')} → shown as a web page${d.convertNote ? ' · ' + esc(d.convertNote) : ''}. Patrons can also download the original.</div>`;
       if (d.type === 'images') extra = `<div class="file">${(d.pages || []).length} image(s)</div>`;
-      if (d.type === 'flipbook') extra = `<div class="file">Flip book, ${(d.pages || []).length} page(s)${d.file ? ' from ' + esc(d.file) : ''}${d.convertNote ? ' · ' + esc(d.convertNote) : ''}</div>`;
-      if (['pdf', 'word', 'images'].includes(d.type)) extra += `<button class="btn sm flip-it" data-flip="${i}" title="Turn this into a flip book with page-turning">📖 Make it a flip book</button>`;
-      if (d.type === 'flipbook') extra += `<button class="btn sm flip-it" data-fedit="${i}" title="Change the page order, remove pages or add more">📖 Rearrange or add pages</button>`;
       if (d.type === 'link') extra = `<input data-k="url" data-i="${i}" value="${esc(d.url)}" placeholder="https://…"><input data-k="note" data-i="${i}" value="${esc(d.note || '')}" placeholder="Short note (optional)">`;
       if (d.type === 'text') extra = `<textarea data-k="body" data-i="${i}" placeholder="Type here. Start a line with '# ' to make a heading. Leave a blank line between paragraphs.">${esc(d.body || '')}</textarea>`;
       return `<div class="doc-row"><div class="kind" title="${esc(d.type)}">${DOC_ICON[d.type] || '📄'}</div>
@@ -607,295 +605,6 @@
     $$('[data-k]', list).forEach((inp) => inp.addEventListener('input', () => (e.docs[+inp.dataset.i][inp.dataset.k] = inp.value)));
     $$('[data-mv]', list).forEach((b) => (b.onclick = () => { const i = +b.dataset.i, j = i + +b.dataset.mv; [e.docs[i], e.docs[j]] = [e.docs[j], e.docs[i]]; paintDocs(); }));
     $$('[data-rm]', list).forEach((b) => (b.onclick = () => { if (confirm('Remove this document?')) { e.docs.splice(+b.dataset.rm, 1); paintDocs(); } }));
-    $$('[data-flip]', list).forEach((b) => (b.onclick = () => flipFromDoc(+b.dataset.flip, b)));
-    $$('[data-fedit]', list).forEach((b) => (b.onclick = () => editFlipDoc(+b.dataset.fedit)));
-  }
-
-  /* ---------------- Flip Book Maker ---------------- */
-  // Files become pages in the browser (DPSFlip.make). Pages can be dragged into a new order, removed, or added to,
-  // then they're uploaded as a "flipbook" document: { type: 'flipbook', pages: [paths], sizes: [[w, h]], original?, file? }.
-  // A page is { url, w, h, blob } (new, not uploaded yet) or { url, w, h, path } (already stored).
-  let fm = null;
-  const fmtMB = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
-
-  function openFlipMaker(opts = {}) {
-    fm = {
-      items: opts.items || [], label: opts.label || '', replace: opts.replace ?? -1, edit: !!opts.edit,
-      sources: opts.sources || [], orig: opts.originalPath ? { path: opts.originalPath } : null,
-      originalPath: opts.originalPath || '', warnings: 0, view: null, busy: false, focus: 0,
-    };
-    $('#flipBody').innerHTML = `
-      <div class="fbm-drop" id="fbmDrop"><div class="big">📖</div>
-        ${fm.edit ? 'Add pages: drop' : 'Drop'} a PDF, Word (.docx), JPG or PNG here, or <button class="btn sm" id="fbmPickBtn">choose files</button>
-        <input type="file" id="fbmPick" hidden multiple accept="${DPSFlip.ACCEPT}">
-        <p class="hint">Every page of each file is added to the end of the book. Then drag pages into the order you want.</p></div>
-      <div class="fbm-opts">
-        <label>Tab label<input id="fbmLabel" list="labelList" placeholder="Program" value="${esc(fm.label)}"></label>
-        <label>Sharpness of new pages<select id="fbmQuality"><option value="standard">Standard (smaller, faster on phones)</option><option value="high">High (fine print, larger files)</option></select></label>
-        <label>Word files<select id="fbmWord"><option value="exact">Keep the document’s look (fonts, colors, layout)</option><option value="reflow">Reflow the text onto new pages</option></select></label>
-        <label id="fbmPaperWrap" hidden>Page size for reflowed text<select id="fbmPaper">${Object.entries(DPSFlip.PAPER).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select></label>
-      </div>
-      <div id="fbmStatus" class="hint"></div>
-      <div class="fbm-pages-head" id="fbmPagesHead" hidden>
-        <h3>Pages <span class="hint" id="fbmCount"></span></h3>
-        <span class="hint">Drag a page to move it, or use ‹ ›. The cover shows alone; after that, pages 2–3, 4–5… face each other.</span>
-        <button class="btn sm" id="fbmBlank" title="Add an empty white page at the end">＋ Blank page</button>
-      </div>
-      <ol class="fbm-grid" id="fbmGrid" aria-label="Pages"></ol>
-      <div class="fbm-preview" id="fbmPreview" hidden></div>`;
-    $('#flipMsg').textContent = '';
-    $('#flipAdd').textContent = fm.edit ? 'Save pages' : 'Add to event';
-    $('#fbmPickBtn').onclick = (ev) => { ev.preventDefault(); $('#fbmPick').click(); };
-    $('#fbmPick').onchange = () => { const f = [...$('#fbmPick').files]; $('#fbmPick').value = ''; addFlipFiles(f); };
-    const drop = $('#fbmDrop');
-    drop.addEventListener('dragover', (ev) => { if (ev.dataTransfer.types.includes('Files')) { ev.preventDefault(); drop.classList.add('over'); } });
-    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-    drop.addEventListener('drop', (ev) => { ev.preventDefault(); drop.classList.remove('over'); addFlipFiles([...ev.dataTransfer.files]); });
-    $('#fbmLabel').oninput = () => (fm.label = $('#fbmLabel').value);
-    $('#fbmWord').onchange = () => ($('#fbmPaperWrap').hidden = $('#fbmWord').value !== 'reflow');
-    $('#fbmBlank').onclick = addBlankPage;
-    bindPageDrag();
-    paintFlipPages();
-    $('#flipDlg').showModal();
-    if (opts.files && opts.files.length) addFlipFiles(opts.files);
-  }
-
-  // Convert files and add their pages to the end of the book.
-  async function addFlipFiles(files) {
-    if (!fm || fm.busy) return;
-    const ok = files.filter((f) => DPSFlip.kindOf(f));
-    const bad = files.filter((f) => !DPSFlip.kindOf(f));
-    if (bad.length) $('#fbmStatus').innerHTML = `<span class="warn-text">${esc(bad.map((f) => f.name).join(', '))}: use PDF, Word (.docx), JPG, PNG, WebP or GIF. Export other formats to PDF first.</span>`;
-    if (!ok.length) return;
-    fm.busy = true; paintFlipPages();
-    const st = (m) => ($('#fbmStatus').innerHTML = esc(m) + '<div class="progress"><i></i></div>');
-    const firstNew = fm.items.length;
-    try {
-      for (const f of ok) {
-        const out = await DPSFlip.make([f], { quality: $('#fbmQuality').value, word: $('#fbmWord').value, paper: $('#fbmPaper').value, onStatus: (m) => st('Making pages — ' + m) });
-        if (!fm) return;
-        fm.items.push(...out.pages.map((p) => ({ blob: p.blob, w: p.w, h: p.h, url: URL.createObjectURL(p.blob) })));
-        fm.warnings += out.warnings;
-        fm.sources.push(f.name);
-        // The source stays downloadable only when the whole book comes from one PDF or Word file.
-        fm.orig = fm.sources.length === 1 && DPSFlip.kindOf(f) !== 'image'
-          ? (f.__existing && fm.originalPath ? { path: fm.originalPath } : { file: f }) : null;
-      }
-      const size = fm.items.reduce((a, p) => a + (p.blob ? p.blob.size : 0), 0);
-      $('#fbmStatus').textContent = `Added ${fm.items.length - firstNew} page(s)${size ? ` (${fmtMB(size)} to upload)` : ''}.${fm.warnings ? ` ${fm.warnings} Word formatting item(s) were simplified.` : ''}`;
-      fm.focus = firstNew;
-    } catch (err) {
-      $('#fbmStatus').innerHTML = `<span class="warn-text">${esc(err.message || String(err))}</span>`;
-    } finally {
-      if (fm) { fm.busy = false; paintFlipPages(); refreshFlipPreview(); }
-    }
-  }
-
-  async function addBlankPage() {
-    if (!fm || fm.busy) return;
-    const ref = fm.items.find((p) => p.w) || { w: 1035, h: 1600 };
-    const c = document.createElement('canvas');
-    c.width = ref.w; c.height = ref.h;
-    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
-    fm.items.push({ blob, w: ref.w, h: ref.h, url: URL.createObjectURL(blob), blank: true });
-    fm.focus = fm.items.length - 1;
-    paintFlipPages(); refreshFlipPreview();
-    $('#fbmStatus').textContent = 'Blank page added at the end. Drag it where you want it.';
-  }
-
-  function paintFlipPages() {
-    if (!fm) return;
-    const n = fm.items.length;
-    $('#fbmPagesHead').hidden = !n;
-    $('#fbmCount').textContent = n ? `${n} page${n === 1 ? '' : 's'}` : '';
-    $('#fbmGrid').innerHTML = fm.items.map((p, i) => `<li class="fbm-pg${i === 0 ? ' cover' : ''}${i % 2 ? ' lft' : ' rgt'}" data-i="${i}">
-        <div class="thumb" title="Drag to move"><img src="${esc(p.url)}" alt="Page ${i + 1}" draggable="false" loading="lazy">
-          <button class="pg-b rm" data-prm="${i}" title="Remove this page" aria-label="Remove page ${i + 1}">✕</button></div>
-        <div class="pg-bar"><button class="pg-b" data-pm="-1" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move page ${i + 1} earlier">‹</button>
-        <span class="pg-n">${i === 0 ? 'Cover' : i + 1}</span>
-        <button class="pg-b" data-pm="1" data-i="${i}" ${i === n - 1 ? 'disabled' : ''} aria-label="Move page ${i + 1} later">›</button></div></li>`).join('');
-    $$('[data-pm]', $('#fbmGrid')).forEach((b) => (b.onclick = () => movePage(+b.dataset.i, +b.dataset.i + +b.dataset.pm)));
-    $$('[data-prm]', $('#fbmGrid')).forEach((b) => (b.onclick = () => {
-      const i = +b.dataset.prm, p = fm.items[i];
-      if (fm.items.length === 1 && !confirm('Remove the only page?')) return;
-      fm.items.splice(i, 1);
-      if (p.blob) URL.revokeObjectURL(p.url);
-      fm.focus = Math.min(i, fm.items.length - 1);
-      paintFlipPages(); refreshFlipPreview();
-    }));
-    $('#fbmBlank').disabled = fm.busy;
-    $('#flipAdd').disabled = fm.busy || !n;
-  }
-
-  function movePage(from, to) {
-    if (!fm || to < 0 || to >= fm.items.length || from === to) return;
-    const [p] = fm.items.splice(from, 1);
-    fm.items.splice(to, 0, p);
-    fm.focus = to;
-    paintFlipPages();
-    refreshFlipPreview();
-    const b = $(`#fbmGrid [data-i="${to}"] .pg-n`);
-    b && b.closest('li').scrollIntoView({ block: 'nearest' });
-  }
-
-  // Drag a thumbnail to a new spot (mouse, pen or finger).
-  function bindPageDrag() {
-    const grid = $('#fbmGrid');
-    let d = null;
-    const clear = () => $$('.drop-before, .drop-after', grid).forEach((x) => x.classList.remove('drop-before', 'drop-after'));
-    grid.addEventListener('pointerdown', (e) => {
-      const li = e.target.closest('.fbm-pg');
-      if (!li || e.target.closest('button') || fm.busy || (e.pointerType === 'mouse' && e.button !== 0)) return;
-      d = { li, from: +li.dataset.i, x: e.clientX, y: e.clientY, id: e.pointerId, on: false };
-    });
-    grid.addEventListener('pointermove', (e) => {
-      if (!d || e.pointerId !== d.id) return;
-      if (!d.on) {
-        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
-        d.on = true;
-        try { grid.setPointerCapture(e.pointerId); } catch {}
-        const r = d.li.getBoundingClientRect();
-        d.dx = e.clientX - r.left; d.dy = e.clientY - r.top;
-        d.ghost = d.li.cloneNode(true);
-        d.ghost.className = 'fbm-pg ghost';
-        d.ghost.style.width = r.width + 'px';
-        $('#flipDlg').appendChild(d.ghost);
-        d.li.classList.add('dragging');
-      }
-      e.preventDefault();
-      d.ghost.style.transform = `translate(${e.clientX - d.dx}px, ${e.clientY - d.dy}px)`;
-      // Scroll the dialog when dragging near its top or bottom edge.
-      const body = $('#flipBody'), br = body.getBoundingClientRect();
-      if (e.clientY < br.top + 50) body.scrollTop -= 14; else if (e.clientY > br.bottom - 50) body.scrollTop += 14;
-      clear();
-      const over = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList && x.classList.contains('fbm-pg') && !x.classList.contains('ghost'));
-      d.to = null;
-      if (over && over !== d.li) {
-        const r = over.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
-        over.classList.add(after ? 'drop-after' : 'drop-before');
-        let to = +over.dataset.i + (after ? 1 : 0);
-        if (to > d.from) to--;
-        d.to = to;
-      }
-    });
-    const end = (e) => {
-      if (!d || e.pointerId !== d.id) return;
-      const x = d; d = null;
-      if (!x.on) return;
-      x.ghost.remove(); x.li.classList.remove('dragging'); clear();
-      if (x.to != null) movePage(x.from, x.to);
-    };
-    grid.addEventListener('pointerup', end);
-    grid.addEventListener('pointercancel', end);
-  }
-
-  let previewT;
-  function refreshFlipPreview() {
-    clearTimeout(previewT);
-    previewT = setTimeout(() => {
-      if (!fm) return;
-      if (fm.view) { fm.view.destroy(); fm.view = null; }
-      const box = $('#fbmPreview');
-      box.hidden = !fm.items.length;
-      if (!fm.items.length) { box.innerHTML = ''; return; }
-      fm.view = DPSFlip.view(box, { pages: fm.items.map((p) => p.url), sizes: fm.items.map((p) => [p.w, p.h]), label: fm.label || 'Program', start: fm.focus });
-    }, 120);
-  }
-
-  async function addFlip() {
-    if (!fm || !fm.items.length || !ed || fm.busy) return;
-    const e = ed.ev, btn = $('#flipAdd');
-    const id = fm.replace >= 0 ? e.docs[fm.replace].id : uid('d');
-    btn.disabled = true; $('#flipCancel').disabled = true; fm.busy = true;
-    const uploaded = [];
-    try {
-      const todo = fm.items.filter((p) => p.blob);
-      let done = 0, next = 0;
-      const worker = async () => {
-        while (next < todo.length) {
-          const p = todo[next++];
-          p.path = await uploadBlob(e.id, p.blob, `${id}-${Math.random().toString(36).slice(2, 8)}.jpg`);
-          uploaded.push(p.path);
-          $('#flipMsg').textContent = `Uploading page ${++done} of ${todo.length}…`;
-        }
-      };
-      await Promise.all([worker(), worker(), worker()]);
-      let original = '';
-      if (fm.orig) {
-        original = fm.orig.path || (await uploadBlob(e.id, fm.orig.file, fm.orig.file.name));
-        if (!fm.orig.path) uploaded.push(original);
-      }
-      const prev = fm.replace >= 0 ? e.docs[fm.replace] : null;
-      const label = (fm.label || '').trim() || (prev ? prev.label : (e.docs.length ? 'Program book' : 'Program'));
-      const warn = fm.warnings + (prev && prev.type === 'flipbook' && prev.convertNote ? parseInt(prev.convertNote, 10) || 0 : 0);
-      const d = { id, type: 'flipbook', label, pages: fm.items.map((p) => p.path), sizes: fm.items.map((p) => [p.w, p.h]),
-        ...(original ? { original } : {}), file: fm.sources.filter(Boolean).join(', ').slice(0, 200),
-        ...(warn ? { convertNote: `${warn} formatting item(s) simplified` } : {}) };
-      if (prev) e.docs[fm.replace] = d; else e.docs.push(d);
-      ed.uploaded.push(...uploaded);
-      $('#fNextLabel').value = '';
-      $('#upStatus').textContent = (fm.edit ? 'Pages saved.' : 'Flip book added.') + ' Click Done, then Publish changes.';
-      paintDocs();
-      fm.busy = false;
-      closeFlip();
-    } catch (err) {
-      deleteFiles(uploaded);
-      fm.items.forEach((p) => { if (p.blob && uploaded.includes(p.path)) delete p.path; });
-      fm.busy = false;
-      $('#flipMsg').innerHTML = `<span class="warn-text">${esc(err.message)}</span>`;
-      btn.disabled = false;
-    } finally { $('#flipCancel').disabled = false; }
-  }
-
-  function closeFlip() {
-    if (!fm || fm.busy) return false;
-    clearTimeout(previewT);
-    if (fm.view) fm.view.destroy();
-    fm.items.forEach((p) => p.blob && URL.revokeObjectURL(p.url));
-    fm = null;
-    $('#fbmPreview') && ($('#fbmPreview').innerHTML = '');
-    $('#flipDlg').close();
-    return true;
-  }
-  $('#flipAdd').onclick = addFlip;
-  $('#flipCancel').onclick = () => closeFlip();
-  $('#flipDlg').addEventListener('cancel', (ev) => { ev.preventDefault(); if (!document.querySelector('.fb.expanded, .fb-zoom')) closeFlip(); });
-  $('#flipDlg .x').onclick = (ev) => { ev.preventDefault(); closeFlip(); };
-
-  // "Make it a flip book" on an uploaded PDF, Word file or images: fetch the stored files and convert them.
-  async function flipFromDoc(i, btn) {
-    const d = ed.ev.docs[i];
-    const grab = async (path, name) => {
-      const r = await fetch(fileUrl(path), { cache: 'no-cache' });
-      if (!r.ok) throw new Error(`Couldn’t fetch ${name} (${r.status}).`);
-      const b = await r.blob();
-      const f = new File([b], name, { type: b.type });
-      f.__existing = true;
-      return f;
-    };
-    const baseName = (p) => String(p || '').split('/').pop().replace(/^\d{14}-/, '');
-    btn.disabled = true; btn.textContent = 'Fetching…';
-    try {
-      let files = [], originalPath = '';
-      if (d.type === 'pdf') { files = [await grab(d.path, d.file || baseName(d.path))]; originalPath = d.path; }
-      else if (d.type === 'word') {
-        if (!d.original) throw new Error('The original Word file isn’t stored for this document. Upload it again with ＋ Flip book.');
-        files = [await grab(d.original, d.file || baseName(d.original))]; originalPath = d.original;
-      } else if (d.type === 'images') files = await Promise.all((d.pages || []).map((p) => grab(p, baseName(p))));
-      openFlipMaker({ files, label: d.label, replace: i, originalPath });
-    } catch (err) { toast(err.message, true); }
-    finally { btn.disabled = false; btn.textContent = '📖 Make it a flip book'; }
-  }
-
-  // "Rearrange pages" on a flip book: its stored pages, ready to reorder, remove or add to. Nothing is converted again.
-  function editFlipDoc(i) {
-    const d = ed.ev.docs[i];
-    const items = (d.pages || []).map((p, k) => ({ path: p, url: fileUrl(p), w: (d.sizes && d.sizes[k] && d.sizes[k][0]) || 0, h: (d.sizes && d.sizes[k] && d.sizes[k][1]) || 0 }));
-    const sources = d.original ? [d.file || 'original'] : String(d.file || '').split(', ').filter(Boolean);
-    openFlipMaker({ items, label: d.label, replace: i, edit: true, sources: d.original ? sources : (sources.length === 1 ? [...sources, ''] : sources), originalPath: d.original || '' });
-    $('#fbmStatus').textContent = `${items.length} page(s). Drag to rearrange, ✕ to remove, or drop more files above to add pages.`;
-    refreshFlipPreview();
   }
 
   function closeEditor(save) {
