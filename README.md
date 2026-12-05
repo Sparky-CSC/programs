@@ -16,7 +16,7 @@ QR codes and NFC tags that open a digital program, playbill or schedule on a pat
 | **Flip book** (PDF, Word .docx, JPG/PNG/WebP/GIF) | A book patrons page through: swipe, tap the edges or use the arrow keys. Two-page spreads on tablets and computers, one page at a time on phones, with zoom, full screen and a page list. |
 
 ### Flip books
-In the event editor click **＋ Flip book**, drop in one or more files (they're joined in order), check the preview, then **Add to event**. Pages are made in your browser and stored as images, so they open fast on phones. Word files are laid out as **Program booklet (5.5 × 8.5 in)**, Letter or A4 pages. An uploaded PDF, Word file or set of images can also be turned into a flip book with **📖 Make it a flip book** on its row. The tab keeps its link, and a single PDF or Word source stays downloadable.
+In the event editor click **＋ Flip book**, drop in one or more files (they're joined in order), check the preview, then **Add to event**. Pages are made in your browser and stored as images, so they open fast on phones. Word files keep their own look by default: page size, margins, fonts, colors, alignment, tables, pictures, headers and footers, and Word's page breaks. (Choose **Reflow the text onto new pages** instead to pour plain text onto **Program booklet (5.5 × 8.5 in)**, Letter or A4 pages.) Fonts come from the computer making the flip book, so make it on a computer that has the document's fonts, usually the one it was written on. An uploaded PDF, Word file or set of images can also be turned into a flip book with **📖 Make it a flip book** on its row. The tab keeps its link, and a single PDF or Word source stays downloadable.
 
 To change the page order, use **📖 Rearrange or add pages** on a flip book's row (or work in the maker before adding it). Drag a page thumbnail to a new spot, or use ‹ › under it. ✕ removes a page, dropping more files adds their pages at the end, and **＋ Blank page** adds an empty page, handy for making two pages face each other. The cover shows alone; after it, pages 2–3, 4–5 and so on face each other. Saving only uploads new pages, so reordering is instant.
 
@@ -63,7 +63,7 @@ To swap in a revised program: Edit → ✕ the old file → Upload the new one �
 ```
 index.html            patron viewer
 admin.html            Program Manager
-assets/               styles, scripts, bundled libraries (pdf.js, mammoth, DOMPurify, html2canvas, qrcode-generator; no CDN needed)
+assets/               styles, scripts, bundled libraries (pdf.js, mammoth, docx-preview + JSZip, DOMPurify, html2canvas, qrcode-generator; no CDN needed)
 assets/flipbook.*     flip book maker (manager) and page-turn viewer (patrons)
 data/events.json      all events, stations and settings (Settings → Download to back up)
 files/<event-id>/     uploaded documents

@@ -271,3 +271,4 @@ legend + * { clear: both; }
 .fbm-pg.ghost { position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; opacity: .92; }
 .fbm-pg.ghost .thumb { box-shadow: 0 14px 34px rgba(0,0,0,.5); cursor: grabbing; }
 .fbm-pg.ghost .pg-bar { display: none; }
+.fbm-opts label[hidden] { display: none; }

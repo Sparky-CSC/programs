@@ -456,7 +456,7 @@
           <button class="btn" id="addLink">＋ Link</button>
           <input type="file" id="filePick" hidden multiple accept=".pdf,.docx,.doc,.rtf,.odt,.pages,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.gif,.txt,.md,application/pdf,image/*,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
         </div>
-        <p class="hint">PDF (best for designed programs), Word .docx, JPG/PNG/WebP images, or .txt. Each file becomes its own tab — e.g. Program, Playbill, Schedule. <b>Flip book</b> turns a PDF, Word file or images into pages patrons turn like a printed program.</p>
+        <p class="hint">PDF (best for designed programs), Word .docx, JPG/PNG/WebP images, or .txt. Each file becomes its own tab — e.g. Program, Playbill, Schedule. <b>Flip book</b> turns a PDF, Word file or images into pages patrons turn like a printed program, keeping the document’s fonts, colors and layout.</p>
         <div id="upStatus" class="hint"></div>
       </fieldset>
       <fieldset><legend>Cover image (optional)</legend>
@@ -590,7 +590,7 @@
     list.innerHTML = e.docs.map((d, i) => {
       let extra = '';
       if (d.type === 'pdf') extra = `<div class="file">${esc(d.file || d.path)}</div>`;
-      if (d.type === 'word') extra = `<div class="file">${esc(d.file || '')} → shown as a web page${d.convertNote ? ' · ' + esc(d.convertNote) : ''}. Patrons can also download the original.</div>`;
+      if (d.type === 'word') extra = `<div class="file">${esc(d.file || '')} → shown as a web page${d.convertNote ? ' · ' + esc(d.convertNote) : ''}. Patrons can also download the original. To keep Word’s fonts, colors and layout, make it a flip book.</div>`;
       if (d.type === 'images') extra = `<div class="file">${(d.pages || []).length} image(s)</div>`;
       if (d.type === 'flipbook') extra = `<div class="file">Flip book, ${(d.pages || []).length} page(s)${d.file ? ' from ' + esc(d.file) : ''}${d.convertNote ? ' · ' + esc(d.convertNote) : ''}</div>`;
       if (['pdf', 'word', 'images'].includes(d.type)) extra += `<button class="btn sm flip-it" data-flip="${i}" title="Turn this into a flip book with page-turning">📖 Make it a flip book</button>`;
@@ -632,7 +632,8 @@
       <div class="fbm-opts">
         <label>Tab label<input id="fbmLabel" list="labelList" placeholder="Program" value="${esc(fm.label)}"></label>
         <label>Sharpness of new pages<select id="fbmQuality"><option value="standard">Standard (smaller, faster on phones)</option><option value="high">High (fine print, larger files)</option></select></label>
-        <label>Page size for Word files<select id="fbmPaper">${Object.entries(DPSFlip.PAPER).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select></label>
+        <label>Word files<select id="fbmWord"><option value="exact">Keep the document’s look (fonts, colors, layout)</option><option value="reflow">Reflow the text onto new pages</option></select></label>
+        <label id="fbmPaperWrap" hidden>Page size for reflowed text<select id="fbmPaper">${Object.entries(DPSFlip.PAPER).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select></label>
       </div>
       <div id="fbmStatus" class="hint"></div>
       <div class="fbm-pages-head" id="fbmPagesHead" hidden>
@@ -651,6 +652,7 @@
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
     drop.addEventListener('drop', (ev) => { ev.preventDefault(); drop.classList.remove('over'); addFlipFiles([...ev.dataTransfer.files]); });
     $('#fbmLabel').oninput = () => (fm.label = $('#fbmLabel').value);
+    $('#fbmWord').onchange = () => ($('#fbmPaperWrap').hidden = $('#fbmWord').value !== 'reflow');
     $('#fbmBlank').onclick = addBlankPage;
     bindPageDrag();
     paintFlipPages();
@@ -670,7 +672,7 @@
     const firstNew = fm.items.length;
     try {
       for (const f of ok) {
-        const out = await DPSFlip.make([f], { quality: $('#fbmQuality').value, paper: $('#fbmPaper').value, onStatus: (m) => st('Making pages — ' + m) });
+        const out = await DPSFlip.make([f], { quality: $('#fbmQuality').value, word: $('#fbmWord').value, paper: $('#fbmPaper').value, onStatus: (m) => st('Making pages — ' + m) });
         if (!fm) return;
         fm.items.push(...out.pages.map((p) => ({ blob: p.blob, w: p.w, h: p.h, url: URL.createObjectURL(p.blob) })));
         fm.warnings += out.warnings;

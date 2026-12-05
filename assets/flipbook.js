@@ -264,9 +264,185 @@
     return { pages: out, warnings: res.messages.filter((m) => m.type === 'warning').length };
   }
 
+  /* Word, keeping the document's own look: docx-preview lays it out with the file's page size, margins, fonts,
+     colors, alignment, tables, headers and footers, and Word's own page breaks; each page is then drawn to an image.
+     Fonts come from the computer doing the converting (plus any fonts embedded in the file). */
+  // The page is laid out on a neutral base (not the manager's own fonts), so drawing it elsewhere gives the same result.
+  const EXACT_BASE = "font: 16px/normal 'Times New Roman', Times, serif; color: #000; letter-spacing: normal; word-spacing: normal; text-align: left;";
+  const EXACT_CSS = `
+    .fbx-host, .fbx-host * { box-sizing: border-box; }
+    .fbx-host .docx-wrapper { background: none !important; padding: 0 !important; display: block !important; }
+    .fbx-host .docx-wrapper > section.docx { box-shadow: none !important; margin: 0 !important; overflow: hidden; }`;
+
+  // Move the leading part of `el` into a copy at the end of `art`, piece by piece, while the page still fits.
+  function splitBack(el, art, overflows) {
+    const tag = el.tagName;
+    const keep = (part) => { if (!part.textContent.trim() && !part.querySelector('img, tr, li')) part.remove(); };
+    if (tag === 'TABLE') {
+      const part = el.cloneNode(false);
+      [...el.children].forEach((c) => { if (c.tagName === 'COLGROUP' || c.tagName === 'CAPTION') part.appendChild(c.cloneNode(true)); });
+      const holder = el.querySelector(':scope > tbody') ? part.appendChild(document.createElement('tbody')) : part;
+      art.appendChild(part);
+      const rows = [...el.querySelectorAll(':scope > tbody > tr, :scope > thead > tr, :scope > tr')];
+      for (const r of rows) {
+        const from = r.parentNode;
+        holder.appendChild(r);
+        if (overflows()) { from.insertBefore(r, from.firstChild); break; }
+      }
+      if (!holder.querySelector('tr')) part.remove();
+      return;
+    }
+    if (tag === 'UL' || tag === 'OL') {
+      const part = el.cloneNode(false);
+      art.appendChild(part);
+      let n = 0;
+      for (const li of [...el.children]) { part.appendChild(li); if (overflows()) { el.insertBefore(li, el.firstChild); break; } n++; }
+      if (tag === 'OL' && n) el.setAttribute('start', String((+el.getAttribute('start') || 1) + n));
+      if (!n) part.remove();
+      return;
+    }
+    if (el.querySelector('table, section, article')) return;
+    const part = el.cloneNode(false);
+    art.appendChild(part);
+    for (const node of [...el.childNodes]) {
+      part.appendChild(node);
+      if (!overflows()) continue;
+      el.insertBefore(node, el.firstChild);
+      // Split this piece by words: a text node, or an inline element holding only text.
+      const textOnly = node.nodeType === 3 || (node.nodeType === 1 && node.childNodes.length === 1 && node.firstChild.nodeType === 3);
+      if (textOnly) {
+        const words = node.textContent.split(/(\s+)/);
+        const piece = node.nodeType === 3 ? document.createTextNode('') : node.cloneNode(false);
+        const textOf = (t) => (node.nodeType === 3 ? (piece.textContent = t) : (piece.textContent = t));
+        part.appendChild(piece);
+        let lo = 0, hi = words.length;
+        while (lo < hi) { const mid = (lo + hi + 1) >> 1; textOf(words.slice(0, mid).join('')); if (overflows()) hi = mid - 1; else lo = mid; }
+        textOf(words.slice(0, lo).join(''));
+        if (lo) node.textContent = words.slice(lo).join('').replace(/^\s+/, ''); else piece.remove();
+      }
+      break;
+    }
+    keep(part);
+    // A paragraph split across pages: the continuation shouldn't indent its first line again.
+    if (part.isConnected && el.style) el.style.textIndent = '0';
+  }
+
+  // Draw one laid-out page as the browser renders it: the page's HTML and styles go into an SVG image
+  // (pictures are data: URLs, fonts are the computer's own), which is painted onto a canvas.
+  async function drawNative(sec, css, w, h, scale) {
+    const xhtml = new XMLSerializer().serializeToString(sec);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="${w}" height="${h}">` +
+      `<div xmlns="http://www.w3.org/1999/xhtml" class="fbx-host" style="${EXACT_BASE}"><style>${css.replace(/<\/style/gi, '')}</style><div class="docx-wrapper">${xhtml}</div></div></foreignObject></svg>`;
+    const img = new Image();
+    img.decoding = 'sync';
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    await img.decode();
+    const c = whiteCanvas(w * scale, h * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    if ((sec.textContent || '').trim() || sec.querySelector('img')) {
+      // A page with content that came out blank means this browser can't draw it this way.
+      const t = document.createElement('canvas'); t.width = 60; t.height = 80;
+      const tg = t.getContext('2d'); tg.drawImage(c, 0, 0, 60, 80);
+      const px = tg.getImageData(0, 0, 60, 80).data; // also throws if the canvas is unreadable
+      let ink = 0;
+      for (let k = 0; k < px.length; k += 4) if (px[k] + px[k + 1] + px[k + 2] < 720) ink++;
+      if (!ink) throw new Error('blank');
+    }
+    const blob = await toJpeg(c); // throws if the browser marked the canvas unreadable
+    const out = { blob, cw: c.width, ch: c.height };
+    c.width = c.height = 0;
+    return out;
+  }
+
+  async function wordPagesExact(file, opts, status) {
+    await loadScript('jszip.min.js', 'JSZip');
+    const [docx, h2c] = await Promise.all([loadScript('docx-preview.min.js', 'docx'), loadScript('html2canvas.min.js', 'html2canvas')]);
+    status(`${file.name}: laying out pages`);
+    const host = document.createElement('div');
+    host.className = 'fbx-host';
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'position:fixed;left:-30000px;top:0;pointer-events:none;' + EXACT_BASE;
+    const styleBox = document.createElement('div');
+    const body = document.createElement('div');
+    host.append(styleBox, body);
+    host.insertAdjacentHTML('afterbegin', `<style>${EXACT_CSS}</style>`);
+    document.body.appendChild(host);
+    try {
+      await docx.renderAsync(await file.arrayBuffer(), body, styleBox, {
+        className: 'docx', inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: false,
+        ignoreWidth: false, ignoreHeight: false, ignoreFonts: false, experimental: true, useBase64URL: true,
+        renderHeaders: true, renderFooters: true, renderFootnotes: true, renderEndnotes: true,
+        renderChanges: false, renderComments: false,
+      });
+      // Scripts or links inside the document are never needed for a picture of it.
+      host.querySelectorAll('script, iframe, object, embed').forEach((x) => x.remove());
+      await Promise.all([...host.querySelectorAll('img')].map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; }))));
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+
+      // A page holds what Word put on it. If text runs past the bottom (fonts differ, or the file has no saved
+      // page breaks), the overflow moves to a new page that repeats the header and footer.
+      const pages = [...body.querySelectorAll('section.docx')];
+      for (let i = 0; i < pages.length && i < 600; i++) {
+        const sec = pages[i];
+        const cs = getComputedStyle(sec);
+        const pageH = parseFloat(cs.minHeight) || 0; // computed, so always in px (the file's own units may be pt)
+        if (!pageH) continue;
+        sec.style.height = pageH + 'px';
+        const art = sec.querySelector(':scope > article');
+        const footer = sec.querySelector(':scope > footer');
+        const padB = parseFloat(cs.paddingBottom) || 0;
+        const overflows = () => {
+          const last = art && art.lastElementChild;
+          if (!last) return false;
+          const bottom = sec.getBoundingClientRect().top + pageH - padB - (footer ? footer.offsetHeight : 0);
+          return last.getBoundingClientRect().bottom > bottom + 1;
+        };
+        if (!art || !overflows()) continue;
+        const next = sec.cloneNode(false);
+        [...sec.children].forEach((c) => next.appendChild(c === art ? art.cloneNode(false) : c.cloneNode(true)));
+        const nextArt = next.querySelector(':scope > article');
+        while (art.children.length && overflows()) nextArt.insertBefore(art.lastElementChild, nextArt.firstChild);
+        // Bring back as much of the first moved block as fits (table rows, list items, words).
+        if (nextArt.firstElementChild) splitBack(nextArt.firstElementChild, art, overflows);
+        // Keep a heading with the text that follows it.
+        const isHeading = (x) => x && (/^H[1-6]$/.test(x.tagName) || /heading|title/i.test(x.className || ''));
+        while (art.children.length > 1 && isHeading(art.lastElementChild)) nextArt.insertBefore(art.lastElementChild, nextArt.firstChild);
+        if (!art.children.length && nextArt.firstElementChild) art.appendChild(nextArt.firstElementChild); // taller than a page: cropped
+        if (!nextArt.children.length) continue;
+        sec.after(next);
+        pages.splice(i + 1, 0, next);
+      }
+
+      const css = [...host.querySelectorAll('style')].map((x) => x.textContent).join('\n');
+      const out = [];
+      let native = true; // the browser draws the page itself; html2canvas only if the browser won't allow it
+      for (let i = 0; i < pages.length; i++) {
+        status(`${file.name}: page ${i + 1} of ${pages.length}`);
+        const sec = pages[i];
+        const w = sec.offsetWidth, h = sec.offsetHeight;
+        const scale = Math.min(opts.maxSide / Math.max(w, h), 4);
+        let blob = null, cw = 0, ch = 0;
+        if (native) {
+          try { ({ blob, cw, ch } = await drawNative(sec, css, w, h, scale)); }
+          catch (e) { native = false; }
+        }
+        if (!blob) {
+          const bg = getComputedStyle(sec).backgroundColor;
+          const c = await h2c(sec, { scale, backgroundColor: /rgba\(0, 0, 0, 0\)|transparent/.test(bg) ? '#ffffff' : bg, logging: false, useCORS: true, width: w, height: h });
+          blob = await toJpeg(c); cw = c.width; ch = c.height;
+          c.width = c.height = 0;
+        }
+        out.push({ blob, w: cw, h: ch });
+        await tick();
+      }
+      if (!out.length) throw new Error(`${file.name} has no pages to show.`);
+      return { pages: out, warnings: 0 };
+    } finally { host.remove(); }
+  }
+
   /**
    * Convert files (in order) into one flip book's pages.
-   * opts: { quality: 'standard'|'high', paper: 'half'|'letter'|'a4', onStatus(msg) }
+   * opts: { quality: 'standard'|'high', word: 'exact'|'reflow', paper: 'half'|'letter'|'a4' (reflow only), onStatus(msg) }
    * → { pages: [{blob, w, h}], warnings }
    */
   F.make = async (files, opts = {}) => {
@@ -278,7 +454,12 @@
       const k = F.kindOf(f);
       if (k === 'pdf') pages.push(...(await pdfPages(f, maxSide, status)));
       else if (k === 'image') pages.push(...(await imagePage(f, maxSide, status)));
-      else if (k === 'word') { const r = await wordPages(f, { maxSide, paper: opts.paper, numbers: opts.numbers }, status); pages.push(...r.pages); warnings += r.warnings; }
+      else if (k === 'word') {
+        const r = opts.word === 'reflow'
+          ? await wordPages(f, { maxSide, paper: opts.paper, numbers: opts.numbers }, status)
+          : await wordPagesExact(f, { maxSide }, status);
+        pages.push(...r.pages); warnings += r.warnings;
+      }
       else throw new Error(`${f.name}: flip books can be made from PDF, Word (.docx), JPG, PNG, WebP or GIF files. Export other formats to PDF first.`);
     }
     if (!pages.length) throw new Error('Those files had no pages.');
