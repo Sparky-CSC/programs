@@ -507,7 +507,7 @@
     }));
     $('#fStatus').onchange = () => (e.status = $('#fStatus').value);
     $('#fNoDl').checked = !!e.noDownload;
-    $('#fNoDl').onchange = () => { if ($('#fNoDl').checked) e.noDownload = true; else delete e.noDownload; };
+    $('#fNoDl').onchange = () => { e.noDownload = $('#fNoDl').checked; };
     $('#fSlug').addEventListener('input', () => { ed.slugTouched = true; e.slug = slugify($('#fSlug').value); slugHint(); });
     $('#fSlug').addEventListener('change', () => ($('#fSlug').value = e.slug));
     slugHint();
@@ -919,7 +919,11 @@
       if (e.status === 'live' && !e.docs.length && !confirm('This event is Live but has no documents. Save anyway?')) return;
       if (ed.orig) { const keep = new Set(filesOf(e)); pendingDeletes.push(...filesOf(ed.orig).filter((p) => !keep.has(p))); }
       pendingDeletes.push(...ed.uploaded.filter((p) => !new Set(filesOf(e)).has(p)));
-      if (ed.orig) Object.assign(ed.orig, e); else data.events.push(e);
+      if (ed.orig) {
+        // Settings cleared in the editor must be cleared on the saved event too.
+        Object.keys(ed.orig).forEach((k) => { if (!(k in e)) delete ed.orig[k]; });
+        Object.assign(ed.orig, e);
+      } else data.events.push(e);
       data.tags.push(...ed.newCodes);
       data.tags.forEach((t) => {
         t.events = (t.events || []).filter((id) => id !== e.id);
