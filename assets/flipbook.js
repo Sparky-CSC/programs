@@ -783,7 +783,14 @@
 
     /* ---- touch / mouse ---- */
     let drag = null;
+    let pinchOpened = false;
+    if (window.DPS && DPS.pinch) DPS.pinch(book, {
+      start: () => { pinchOpened = false; if (drag) { const m = drag.moved; drag = null; if (m) finishTurn(false); } },
+      move: (s) => { if (!pinchOpened && s > 1.12 && !busy && !listMode) { pinchOpened = true; openZoom(); } },
+      wheel: () => { if (!pinchOpened && !busy && !listMode) { pinchOpened = true; openZoom(); setTimeout(() => (pinchOpened = false), 600); } },
+    });
     book.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary) { if (drag) { const m = drag.moved; drag = null; if (m) finishTurn(false); } return; }
       if (busy || listMode || (e.pointerType === 'mouse' && e.button !== 0)) return;
       const r = book.getBoundingClientRect();
       drag = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, side: e.clientX - r.left < r.width / 2 ? -1 : 1, moved: false };
@@ -895,8 +902,30 @@
         const b = e.target.closest('[data-z]');
         if (!b) return;
         if (b.dataset.z === 'x') close();
-        else { w = Math.max(100, Math.min(400, w + (b.dataset.z === '+' ? 50 : -50))); setW(); }
+        else { w = Math.max(100, Math.min(500, w + (b.dataset.z === '+' ? 50 : -50))); setW(); }
       };
+      const zs = z.querySelector('.fb-zscroll');
+      let pz = null, wheelT;
+      const pinchStart = (x, y) => {
+        const pr = pagesEl.getBoundingClientRect();
+        pz = { x, y, ox: x - pr.left, oy: y - pr.top, w0: w, s: 1 };
+        pagesEl.classList.add('pinching');
+        pagesEl.style.transformOrigin = pz.ox + 'px ' + pz.oy + 'px';
+      };
+      const pinchMove = (s) => { if (!pz) return; pz.s = Math.max(100 / pz.w0, Math.min(500 / pz.w0, s)); pagesEl.style.transform = 'scale(' + pz.s + ')'; };
+      const pinchEnd = () => {
+        if (!pz) return;
+        const p = pz; pz = null;
+        pagesEl.style.transform = ''; pagesEl.classList.remove('pinching');
+        w = Math.max(100, Math.min(500, Math.round(p.w0 * p.s))); setW();
+        const f = w / p.w0, r = pagesEl.getBoundingClientRect();
+        zs.scrollLeft += r.left + p.ox * f - p.x;
+        zs.scrollTop += r.top + p.oy * f - p.y;
+      };
+      if (window.DPS && DPS.pinch) DPS.pinch(zs, {
+        start: (g) => pinchStart(g.x, g.y), move: (s) => pinchMove(s), end: () => pinchEnd(),
+        wheel: (f, x, y) => { if (!pz) pinchStart(x, y); pinchMove(pz.s * f); clearTimeout(wheelT); wheelT = setTimeout(pinchEnd, 220); },
+      });
       z.querySelector('[data-z=x]').focus();
     }
 

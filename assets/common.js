@@ -143,5 +143,38 @@
     return (t && (DPS.deptName(data, t.deptId) || t.dept)) || data.settings.orgName || '';
   };
 
+  /**
+   * Two-finger pinch on an element (and Ctrl + mouse wheel / trackpad pinch on computers).
+   * h.start({x, y}), h.move(scale, {x, y}), h.end(scale), h.wheel(factor, x, y). One finger still scrolls normally.
+   */
+  DPS.pinch = (el, h) => {
+    let g = null;
+    const info = (t) => ({
+      d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1,
+      x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2,
+    });
+    el.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 2) return;
+      g = info(e.touches); g.s = 1;
+      h.start && h.start(g);
+    }, { passive: true });
+    el.addEventListener('touchmove', (e) => {
+      if (!g || e.touches.length < 2) return;
+      if (e.cancelable) e.preventDefault(); // stop the browser zooming the whole page instead
+      const c = info(e.touches);
+      g.s = c.d / g.d;
+      h.move && h.move(g.s, c);
+    }, { passive: false });
+    const end = (e) => { if (g && e.touches.length < 2) { const s = g.s; g = null; h.end && h.end(s); } };
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    el.addEventListener('gesturestart', (e) => e.preventDefault()); // Safari's own page zoom
+    if (h.wheel) el.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      h.wheel(Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) / 100), e.clientX, e.clientY);
+    }, { passive: false });
+  };
+
   DPS.DOC_LABELS = ['Program', 'Playbill', 'Schedule', 'Cast & Crew', "Director's Notes", 'Who’s Who', 'Sponsors', 'Map'];
 })();

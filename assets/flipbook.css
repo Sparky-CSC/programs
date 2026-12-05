@@ -74,6 +74,7 @@ html.fb-locked, html.fb-locked body { overflow: hidden; }
 /* zoom */
 .fb-zoom { position: fixed; inset: 0; z-index: 70; background: rgba(12,6,10,.96); display: flex; flex-direction: column; }
 .fb-zbar { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; }
-.fb-zscroll { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y pinch-zoom; }
+.fb-zscroll { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+.fb-zpages.pinching { will-change: transform; }
 .fb-zpages { display: flex; gap: 0; margin: 0 auto; min-width: 100%; }
 .fb-zpages img { flex: 1; min-width: 0; width: 100%; height: auto; display: block; background: #fff; }

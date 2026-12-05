@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#110f13">
 <title>Digital Programs</title>
 <link rel="stylesheet" href="assets/base.css?v=20261204i">
-<link rel="stylesheet" href="assets/flipbook.css?v=20261204f">
+<link rel="stylesheet" href="assets/flipbook.css?v=20261204m">
 <style>
   body { min-height: 100vh; display: flex; flex-direction: column; }
   .site {
@@ -64,7 +64,8 @@
   .doc { padding: 16px 0 0; }
   .doc-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px 12px; flex-wrap: wrap; }
   .doc-bar .group { display: flex; gap: 6px; align-items: center; }
-  .pdf-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .pdf-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+  .pdf-pages.pinching { will-change: transform; }
   .pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0 0 10px; margin: 0 auto; }
   .page { background: #fff; position: relative; border-radius: 3px; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
   .page canvas { display: block; width: 100%; height: 100%; border-radius: 3px; }
@@ -124,8 +125,8 @@
 <main id="app"><div class="loading">Loading…</div></main>
 <footer id="footer"></footer>
 
-<script src="assets/common.js?v=20261204i"></script>
-<script src="assets/flipbook.js?v=20261204j"></script>
+<script src="assets/common.js?v=20261204m"></script>
+<script src="assets/flipbook.js?v=20261204m"></script>
 <script>
 (() => {
   const { esc, safeUrl, safeColor, availability } = DPS;
@@ -511,13 +512,43 @@
     st.pages.forEach((p) => st.observer.observe(p));
 
     const rezoom = (z) => {
-      st.zoom = Math.max(1, Math.min(3, z));
+      st.zoom = Math.max(1, Math.min(4, z));
       layout();
       st.pages.forEach((p) => {
         const r = p.getBoundingClientRect();
         if (r.bottom > -1500 && r.top < innerHeight + 1500) draw(p); else release(p);
       });
     };
+    // Pinch (phones, tablets) or Ctrl/trackpad pinch (computers): stretch the pages while the fingers move,
+    // then draw them sharp at the new size, keeping the spot under the fingers in place.
+    let pz = null;
+    const pinchStart = (x, y) => {
+      const pr = pagesEl.getBoundingClientRect(), r0 = st.pages[0].getBoundingClientRect();
+      pz = { x, y, ox: x - pr.left, oy: y - pr.top, rx: x - r0.left, ry: y - r0.top, z0: st.zoom, s: 1 };
+      pagesEl.classList.add('pinching');
+      pagesEl.style.transformOrigin = pz.ox + 'px ' + pz.oy + 'px';
+    };
+    const pinchMove = (s) => {
+      if (!pz) return;
+      pz.s = Math.max(1 / pz.z0, Math.min(4 / pz.z0, s));
+      pagesEl.style.transform = 'scale(' + pz.s + ')';
+    };
+    const pinchEnd = () => {
+      if (!pz) return;
+      const p = pz; pz = null;
+      pagesEl.style.transform = ''; pagesEl.classList.remove('pinching');
+      rezoom(p.z0 * p.s);
+      const f = st.zoom / p.z0, r1 = st.pages[0].getBoundingClientRect();
+      scroller.scrollLeft += r1.left + p.rx * f - p.x;
+      window.scrollBy(0, r1.top + p.ry * f - p.y);
+    };
+    let wheelT;
+    DPS.pinch(scroller, {
+      start: (g) => pinchStart(g.x, g.y),
+      move: (s) => pinchMove(s),
+      end: () => pinchEnd(),
+      wheel: (f, x, y) => { if (!pz) pinchStart(x, y); pinchMove(pz.s * f); clearTimeout(wheelT); wheelT = setTimeout(pinchEnd, 220); },
+    });
     el.querySelector('#zIn').onclick = () => rezoom(st.zoom + 0.5);
     el.querySelector('#zOut').onclick = () => rezoom(st.zoom - 0.5);
     let lastW = scroller.clientWidth, t;
