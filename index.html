@@ -308,6 +308,70 @@
     };
   }
 
+  /* ---------- page pictures → a real PDF file, each page at its printed size ---------- */
+  // Standard paper (inches, portrait). A page gets the one whose shape matches; 5.5 × 8.5 is listed before 11 × 17.
+  const PAPER = [[8.5, 11], [5.5, 8.5], [8.5, 14], [8.27, 11.69], [11, 17], [4.25, 5.5], [5.83, 8.27]];
+  function pageInches(w, h) {
+    const r = Math.max(w, h) / Math.min(w, h);
+    let best = null, bd = 0.02;
+    PAPER.forEach(([a, b]) => { const dd = Math.abs(b / a - r); if (dd < bd) { bd = dd; best = [a, b]; } });
+    if (!best) best = [+(11 / r).toFixed(3), 11]; // an unusual shape: 11 in on the long side
+    return w > h ? [best[1], best[0]] : best;
+  }
+  let jspdfP;
+  function loadJsPdf() {
+    if (window.jspdf) return Promise.resolve(window.jspdf.jsPDF);
+    return (jspdfP ||= new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'assets/vendor/jspdf.umd.min.js';
+      s.onload = () => res(window.jspdf.jsPDF);
+      s.onerror = () => { jspdfP = null; rej(new Error('PDF maker failed to load')); };
+      document.head.appendChild(s);
+    }));
+  }
+  // Fetch one page picture as JPEG bytes plus its pixel size (other formats are redrawn as JPEG).
+  async function pageJpeg(url) {
+    const blob = await fetch(url, { cache: 'force-cache' }).then((r) => { if (!r.ok) throw new Error('page ' + r.status); return r.blob(); });
+    const bmp = await createImageBitmap(blob);
+    const w = bmp.width, h = bmp.height;
+    let bytes;
+    if (/jpe?g/i.test(blob.type)) bytes = new Uint8Array(await blob.arrayBuffer());
+    else {
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(bmp, 0, 0);
+      bytes = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92))).arrayBuffer());
+    }
+    bmp.close && bmp.close();
+    return { bytes, w, h };
+  }
+  const pdfBar = () => `<div class="doc-bar"><span class="muted save-hint" data-pdfmsg></span><span class="group"><button class="btn sm primary" data-mkpdf="1">Download PDF</button></span></div>`;
+  function wirePdf(el, d, pages, sizes) {
+    const b = el.querySelector('[data-mkpdf]'), msg = el.querySelector('[data-pdfmsg]');
+    if (!b) return;
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const JsPDF = await loadJsPdf();
+        let doc = null;
+        for (let i = 0; i < pages.length; i++) {
+          msg.textContent = `Making the PDF… page ${i + 1} of ${pages.length}`;
+          const p = await pageJpeg(pages[i]);
+          const sz = sizes && sizes[i] && sizes[i][0] ? sizes[i] : [p.w, p.h];
+          const [wi, hi] = pageInches(sz[0], sz[1]);
+          const o = wi > hi ? 'l' : 'p';
+          if (!doc) doc = new JsPDF({ unit: 'in', format: [wi, hi], orientation: o, compress: true });
+          else doc.addPage([wi, hi], o);
+          doc.addImage(p.bytes, 'JPEG', 0, 0, wi, hi, undefined, 'NONE');
+        }
+        doc.setProperties({ title: [currentEv && currentEv.title, d.label].filter(Boolean).join(' - ') });
+        doc.save(dlName(d, '.pdf'));
+        msg.textContent = 'PDF downloaded.';
+      } catch (e) {
+        msg.textContent = 'Couldn’t make the PDF (' + e.message + '). Check your connection and try again.';
+      } finally { b.disabled = false; }
+    };
+  }
+
   function openDoc(docs, i, user) {
     const d = docs[i];
     app.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(+b.dataset.i === i)));
@@ -329,25 +393,19 @@
       const origPdf = canDownload() && dl && /\.pdf$/i.test(d.original || '');
       flip = DPSFlip.view(el, { pages, sizes: d.sizes, label: d.label, download: canDownload() ? dl : '', downloadName: d.file || '' });
       if (canDownload() && pages.length) {
-        // A PDF the book was made from downloads as it is; otherwise the page pictures print to a PDF.
+        // A PDF the book was made from downloads as it is; otherwise its pages become a PDF at their own size.
         el.insertAdjacentHTML('afterbegin', origPdf
           ? `<div class="doc-bar"><span></span><a class="btn sm primary" href="${esc(dlUrl(dl, dlName(d, '.pdf')))}" download="${esc(dlName(d, '.pdf'))}">Download PDF</a></div>`
-          : saveBar(d));
-        if (!origPdf) {
-          el.insertAdjacentHTML('beforeend', `<div class="print-pages" aria-hidden="true">${pages.map((p) => `<img src="${esc(p)}" alt="">`).join('')}</div>`);
-          wireSave(d);
-        }
+          : pdfBar());
+        if (!origPdf) wirePdf(el, d, pages, d.sizes);
       }
       return;
     }
     if (d.type === 'pdf') return renderPdf(d, el);
     if (d.type === 'images') {
       const pages = (d.pages || []).map(safePath).filter(Boolean);
-      el.innerHTML = `${saveBar(d)}<div class="imgs">${pages.map((p, n) => `<img src="${esc(p)}" loading="${n < 2 ? 'eager' : 'lazy'}" alt="${esc(d.label)} page ${n + 1}">`).join('')}</div>`;
-      // Load every page before printing, or lazy pages come out blank.
-      const sb = el.querySelector('[data-save]');
-      if (sb) sb.addEventListener('click', () => el.querySelectorAll('img').forEach((im) => (im.loading = 'eager')), { capture: true });
-      wireSave(d);
+      el.innerHTML = `${canDownload() ? pdfBar() : ''}<div class="imgs">${pages.map((p, n) => `<img src="${esc(p)}" loading="${n < 2 ? 'eager' : 'lazy'}" alt="${esc(d.label)} page ${n + 1}">`).join('')}</div>`;
+      if (canDownload()) wirePdf(el, d, pages, null);
       return;
     }
     if (d.type === 'word') return renderWord(d, el);
