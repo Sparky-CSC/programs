@@ -176,5 +176,15 @@
     }, { passive: false });
   };
 
+  // Social media a department can link to: [field, label, web address for a bare @handle].
+  DPS.SOCIAL = [
+    ['facebook', 'Facebook', 'https://www.facebook.com/'],
+    ['instagram', 'Instagram', 'https://www.instagram.com/'],
+    ['x', 'X (Twitter)', 'https://x.com/'],
+    ['youtube', 'YouTube', 'https://www.youtube.com/@'],
+    ['tiktok', 'TikTok', 'https://www.tiktok.com/@'],
+    ['threads', 'Threads', 'https://www.threads.net/@'],
+  ];
+
   DPS.DOC_LABELS = ['Program', 'Playbill', 'Schedule', 'Cast & Crew', "Director's Notes", 'Who’s Who', 'Sponsors', 'Map'];
 })();
