@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#110f13">
 <title>Digital Programs</title>
 <link rel="stylesheet" href="assets/base.css?v=20261204i">
+<link rel="stylesheet" href="assets/flipbook.css?v=20261204f">
 <style>
   body { min-height: 100vh; display: flex; flex-direction: column; }
   .site {
@@ -84,7 +85,11 @@
   .notice h2 { font-family: var(--display); font-weight: 400; font-size: 1.7rem; margin: 6px 0 8px; }
   .preview-banner { background: var(--accent); color: var(--accent-ink); text-align: center; padding: 7px 12px; font-size: .86rem; font-weight: 600; }
   .dim-mode main { filter: brightness(.7); }
+  .dim-mode .fb.expanded, .dim-mode .fb-zoom { filter: brightness(.7); }
+  body { overflow-x: clip; }
+  .doc.fb-doc { width: min(100vw, 1500px); margin-left: calc(50% - min(50vw, 750px)); }
   .doc-bar .save-hint { font-size: .8rem; }
+  .print-pages { display: none; }
   /* "Save as PDF": print just the document, black on white */
   @media print {
     @page { margin: 0.6in; }
@@ -99,6 +104,11 @@
     .imgs { padding: 0; gap: 0; }
     .imgs img { max-height: 9.5in; width: auto; max-width: 100%; border-radius: 0; break-after: page; }
     .imgs img:last-child { break-after: auto; }
+    .doc.fb-doc { width: auto; margin: 0; }
+    .fb, .event:has(.fb-doc) .hero { display: none !important; }
+    .print-pages { display: block !important; }
+    .print-pages img { display: block; width: 100%; max-height: 9.8in; object-fit: contain; break-after: page; }
+    .print-pages img:last-child { break-after: auto; }
   }
 </style>
 </head>
@@ -115,6 +125,7 @@
 <footer id="footer"></footer>
 
 <script src="assets/common.js?v=20261204i"></script>
+<script src="assets/flipbook.js?v=20261204j"></script>
 <script>
 (() => {
   const { esc, safeUrl, safeColor, availability } = DPS;
@@ -241,6 +252,7 @@
   }
 
   let currentEv = null;
+  let flip = null; // the flip book on screen, if any
   function renderEvent(ev, isPreview) {
     currentEv = ev;
     const color = safeColor(ev.accent, '#a12b3b');
@@ -308,6 +320,25 @@
     }
     const el = document.getElementById('doc');
     stopPdf();
+    if (flip) { flip.destroy(); flip = null; }
+    el.classList.toggle('fb-doc', d.type === 'flipbook');
+    if (d.type === 'flipbook') {
+      const pages = (d.pages || []).map(safePath).filter(Boolean);
+      const dl = safePath(d.original);
+      const origPdf = canDownload() && dl && /\.pdf$/i.test(d.original || '');
+      flip = DPSFlip.view(el, { pages, sizes: d.sizes, label: d.label, download: canDownload() ? dl : '', downloadName: d.file || '' });
+      if (canDownload() && pages.length) {
+        // A PDF the book was made from downloads as it is; otherwise the page pictures print to a PDF.
+        el.insertAdjacentHTML('afterbegin', origPdf
+          ? `<div class="doc-bar"><span></span><a class="btn sm primary" href="${esc(dlUrl(dl, dlName(d, '.pdf')))}" download="${esc(dlName(d, '.pdf'))}">Download PDF</a></div>`
+          : saveBar(d));
+        if (!origPdf) {
+          el.insertAdjacentHTML('beforeend', `<div class="print-pages" aria-hidden="true">${pages.map((p) => `<img src="${esc(p)}" alt="">`).join('')}</div>`);
+          wireSave(d);
+        }
+      }
+      return;
+    }
     if (d.type === 'pdf') return renderPdf(d, el);
     if (d.type === 'images') {
       const pages = (d.pages || []).map(safePath).filter(Boolean);
