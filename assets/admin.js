@@ -483,11 +483,13 @@
         } else v = e[key] || '';
         $(sel).value = v;
       }
-      if (key === 'deptId') {
-        // Take the department's color unless this event already has a color of its own.
-        const was = (data.depts.find((x) => x.id === e.deptId) || {}).color, now = (data.depts.find((x) => x.id === v) || {}).color;
+      if (key === 'deptId' || key === 'typeId') {
+        // Take the department's (or else the type's) color unless this event already has a color of its own.
+        const list = key === 'deptId' ? data.depts : data.types;
+        const was = (list.find((x) => x.id === e[key]) || {}).color, now = (list.find((x) => x.id === v) || {}).color;
+        const deptColor = key === 'typeId' && (data.depts.find((x) => x.id === e.deptId) || {}).color;
         const cur = safeColor(e.accent), site = safeColor(data.settings.accent);
-        if (now && (cur === site || (was && cur === safeColor(was)))) { e.accent = safeColor(now); $('#fAccent').value = e.accent; }
+        if (now && !deptColor && (cur === site || (was && cur === safeColor(was)))) { e.accent = safeColor(now); $('#fAccent').value = e.accent; }
       }
       e[key] = v;
       paintCodes();
@@ -1071,85 +1073,125 @@
   function closeIconPicker() { const p = $('#icoPop'); if (p) p.remove(); document.removeEventListener('mousedown', iconOutside, true); }
 
   /* ---------------- venues & departments ---------------- */
-  const openDepts = new Set(); // departments whose details are showing
+  const openRows = new Set(); // "list:id" rows whose details are showing
+  // What each list can hold. Field kinds: color, text, url, email, tel, image, social, links, note.
+  const LIST_INFO = {
+    typeId: {
+      title: 'Event types', noun: 'type', icon: true, ph: 'e.g. Recital, Dance Concert, Film Screening',
+      hint: 'Choose a type on each event. Its icon is used unless the event has its own, and a reusable QR code can include every event of a type automatically.',
+      fields: [
+        ['color', 'color', 'Color', 'New events of this type start with this color (a department color comes first).'],
+        ['note', 'note', 'Special information', 'Shown on the program page of every event of this type.', 'e.g. Please hold applause until the end of each piece.'],
+      ],
+    },
+    deptId: {
+      title: 'Departments', noun: 'department', icon: true, ph: 'e.g. Culver-Stockton College Music',
+      hint: 'Choose a department on each event. It prints on signs and shows on the program page; its icon is the fallback when the event type has none. A reusable QR code can include every event in a department automatically.',
+      fields: [
+        ['color', 'color', 'Color', 'New events in this department start with this color.'],
+        ['website', 'url', 'Website', '', 'https://www.culver.edu/…'],
+        ['email', 'email', 'Email', '', 'music@culver.edu'],
+        ['phone', 'tel', 'Phone', '', '(573) 288-…'],
+        ['logo', 'image', 'Logo', 'PNG with a clear background works best, under 1 MB. Shows in the program page header and can go on signs.'],
+        ['social', 'social', 'Social media'],
+        ['links', 'links', 'More website links'],
+        ['note', 'note', 'Special information', 'Shown at the bottom of this department’s program pages.', 'e.g. Tickets at the box office one hour before curtain. Large-print programs are available from the ushers.'],
+      ],
+    },
+    venueId: {
+      title: 'Venues', noun: 'venue', icon: false, ph: 'e.g. Robert W. Brown Performing Arts Center — Studio',
+      hint: 'Choose a venue on each event. A reusable QR code can include every event at a venue automatically. Its address, directions and notes show on the program page.',
+      fields: [
+        ['address', 'text', 'Street address', 'Patrons get a Directions button from this.', 'e.g. 1 College Hill, Canton, MO 63435'],
+        ['mapUrl', 'url', 'Map link (optional)', 'Use your own map link instead of a search for the address.', 'https://maps.app.goo.gl/…'],
+        ['website', 'url', 'Website', '', 'https://www.culver.edu/…'],
+        ['phone', 'tel', 'Phone (box office)', '', '(573) 288-…'],
+        ['photo', 'image', 'Photo', 'A picture of the building or entrance, under 1 MB.'],
+        ['access', 'note', 'Accessibility', 'Wheelchair seating, elevators, hearing loops, accessible entrances.', 'e.g. Accessible entrance on the north side; elevator to the balcony.'],
+        ['parking', 'note', 'Parking', '', 'e.g. Free parking in Lot C behind the building.'],
+        ['links', 'links', 'More website links'],
+        ['note', 'note', 'Special information', 'Shown on the program page of every event at this venue.', 'e.g. Doors open 30 minutes before curtain. No food or drink in the theatre.'],
+      ],
+    },
+  };
+  // Web addresses: add https://, and turn a bare @handle into the full social media link.
+  const fixUrl = (v, base) => {
+    v = String(v || '').trim();
+    if (!v) return '';
+    if (base && /^@?[A-Za-z0-9._-]+$/.test(v)) return base + v.replace(/^@/, '');
+    if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+    return v.replace(/^http:\/\//i, 'https://');
+  };
+  function infoFields(key, x, i) {
+    const at = `data-lk="${key}" data-i="${i}"`;
+    const val = (k) => esc(x[k] || '');
+    return LIST_INFO[key].fields.map(([k, kind, label, hint, ph]) => {
+      const h = hint ? `<span class="hint" style="margin:0">${hint}</span>` : '';
+      if (kind === 'color') return `<label>${label}<span class="row" style="gap:6px;flex-wrap:nowrap"><input type="color" data-f="color" ${at} value="${esc(DPS.safeColor(x.color, '#a12b3b'))}"><button class="btn sm" data-fclear="color" ${at} ${x.color ? '' : 'disabled'}>None</button></span>${h}</label>`;
+      if (kind === 'text' || kind === 'email' || kind === 'tel') return `<label>${label}<input data-f="${k}" ${at} value="${val(k)}" placeholder="${esc(ph || '')}" ${kind === 'email' ? 'inputmode="email"' : kind === 'tel' ? 'inputmode="tel"' : ''}>${h}</label>`;
+      if (kind === 'url') return `<label>${label}<input data-f="${k}" data-url="1" ${at} value="${val(k)}" placeholder="${esc(ph || '')}" inputmode="url">${h}</label>`;
+      if (kind === 'image') return `<label>${label}<span class="logo-box">${x[k] ? `<img src="${esc(fileUrl(x[k]))}" alt="">` : ''}<input type="file" data-fimg="${k}" ${at} accept="image/png,image/jpeg,image/webp,image/svg+xml">${x[k] ? `<button class="btn sm" data-fclear="${k}" ${at}>Remove</button>` : ''}</span>${h}</label>`;
+      if (kind === 'social') return `<h4>${label}</h4>` + DPS.SOCIAL.map(([s, sl]) => `<label>${sl}<input data-f="${s}" data-social="${esc(s)}" ${at} value="${val(s)}" placeholder="@handle or full link" inputmode="url"></label>`).join('');
+      if (kind === 'links') return `<h4>${label}</h4><div class="wide dept-links">
+          ${(x.links || []).map((l, j) => `<div class="row"><input data-link="label" data-j="${j}" ${at} value="${esc(l.label || '')}" placeholder="e.g. Buy tickets" style="max-width:220px"><input data-link="url" data-j="${j}" ${at} value="${esc(l.url || '')}" placeholder="https://…" inputmode="url"><button class="btn sm danger" data-linkdel="${j}" ${at} aria-label="Remove link">✕</button></div>`).join('')}
+          <div><button class="btn sm" data-linkadd="1" ${at}>＋ Add a link</button></div></div>`;
+      if (kind === 'note') return `<label class="wide">${label}${h}<textarea data-f="${k}" ${at} maxlength="1000" placeholder="${esc(ph || '')}">${val(k)}</textarea></label>`;
+      return '';
+    }).join('');
+  }
   function renderLists() {
     const used = (key, id) => data.events.filter((e) => e[key] === id).length + data.tags.filter((t) => t[key] === id).length + data.signs.filter((s) => s[key] === id).length;
     const listOf = (key) => (key === 'venueId' ? data.venues : key === 'typeId' ? data.types : data.depts);
-    const block = (title, key, hint, ph, withIcon) => {
-      const list = listOf(key);
-      return `<div class="panel"><strong>${title}</strong><p class="hint">${hint}</p>
-        ${list.length ? list.map((x, i) => `<div class="row lrow">${withIcon ? `<button type="button" class="ico-btn" data-lico="${key}" data-i="${i}" title="Choose icon">${x.icon ? DPS.iconHtml(x.icon) : '<span class="hint" style="margin:0;font-size:.7rem">Icon</span>'}</button>` : ''}<input data-l="${key}" data-i="${i}" value="${esc(x.name)}" aria-label="${title} name">
+    const filled = (key, x) => LIST_INFO[key].fields.filter(([k, kind]) => (kind === 'social' ? DPS.SOCIAL.some(([s]) => x[s]) : kind === 'links' ? (x.links || []).length : x[k])).length;
+    const block = (key) => {
+      const L = LIST_INFO[key], list = listOf(key);
+      return `<div class="panel"><strong>${L.title}</strong><p class="hint">${L.hint}</p>
+        ${list.length ? list.map((x, i) => {
+          const open = openRows.has(key + ':' + x.id), n = filled(key, x);
+          return `<div class="row lrow">${L.icon ? `<button type="button" class="ico-btn" data-lico="${key}" data-i="${i}" title="Choose icon">${x.icon ? DPS.iconHtml(x.icon) : '<span class="hint" style="margin:0;font-size:.7rem">Icon</span>'}</button>` : ''}<input data-l="${key}" data-i="${i}" value="${esc(x.name)}" aria-label="${L.title} name">
           <span class="hint" style="margin:0;min-width:70px">${used(key, x.id)} in use</span>
-          ${key === 'deptId' ? `<button class="btn sm" data-dmore="${i}" aria-expanded="${openDepts.has(x.id)}">${x.color ? `<span class="dept-swatch" style="background:${esc(DPS.safeColor(x.color, '#888888'))}"></span> ` : ''}Details ${openDepts.has(x.id) ? '▴' : '▾'}</button>` : ''}
+          <button class="btn sm" data-more="${key}" data-i="${i}" aria-expanded="${open}">${x.color ? `<span class="dept-swatch" style="background:${esc(DPS.safeColor(x.color, '#888888'))}"></span> ` : ''}Details${n ? ` (${n})` : ''} ${open ? '▴' : '▾'}</button>
           <button class="btn sm danger" data-ldel="${key}" data-i="${i}">Remove</button></div>
-          ${key === 'deptId' && openDepts.has(x.id) ? `<div class="dept-more">
-            <label>Color<span class="row" style="gap:6px;flex-wrap:nowrap"><input type="color" data-dk="color" data-i="${i}" value="${esc(DPS.safeColor(x.color, '#a12b3b'))}"><button class="btn sm" data-dclear="color" data-i="${i}" ${x.color ? '' : 'disabled'}>None</button></span>
-              <span class="hint" style="margin:0">New events in this department start with this color.</span></label>
-            <label>Website<input data-dk="website" data-i="${i}" value="${esc(x.website || '')}" placeholder="https://www.culver.edu/…" inputmode="url"></label>
-            <label>Email<input data-dk="email" data-i="${i}" value="${esc(x.email || '')}" placeholder="music@culver.edu" inputmode="email"></label>
-            <label>Phone<input data-dk="phone" data-i="${i}" value="${esc(x.phone || '')}" placeholder="(573) 288-…" inputmode="tel"></label>
-            <label>Logo<span class="logo-box">${x.logo ? `<img src="${esc(fileUrl(x.logo))}" alt="">` : ''}<input type="file" data-dlogo="${i}" accept="image/png,image/jpeg,image/webp,image/svg+xml">${x.logo ? `<button class="btn sm" data-dclear="logo" data-i="${i}">Remove logo</button>` : ''}</span>
-              <span class="hint" style="margin:0">PNG with a clear background works best, under 1 MB. Shows in the program page header and can go on signs.</span></label>
-            <h4>Social media</h4>
-            ${DPS.SOCIAL.map(([k, label]) => `<label>${label}<input data-dsoc="${k}" data-i="${i}" value="${esc(x[k] || '')}" placeholder="@handle or full link" inputmode="url"></label>`).join('')}
-            <h4>More website links</h4>
-            <div class="wide dept-links">
-              ${(x.links || []).map((l, j) => `<div class="row"><input data-dlink="label" data-i="${i}" data-j="${j}" value="${esc(l.label || '')}" placeholder="e.g. Buy tickets" style="max-width:220px"><input data-dlink="url" data-i="${i}" data-j="${j}" value="${esc(l.url || '')}" placeholder="https://…" inputmode="url"><button class="btn sm danger" data-dlinkdel="${j}" data-i="${i}" aria-label="Remove link">✕</button></div>`).join('')}
-              <div><button class="btn sm" data-dlinkadd="${i}">＋ Add a link</button></div>
-            </div>
-            <h4>Special information</h4>
-            <label class="wide">Shown at the bottom of this department's program pages<textarea data-dk="note" data-i="${i}" maxlength="1000" placeholder="e.g. Tickets at the box office one hour before curtain. Large-print programs are available from the ushers.">${esc(x.note || '')}</textarea></label>
-            <p class="hint" style="grid-column:1/-1;margin:0">The website, links, social media, email, phone and special information show at the bottom of this department's program pages.</p>
-          </div>` : ''}`).join('') : '<p class="hint">None yet.</p>'}
-        <div class="row" style="margin-top:8px"><input id="new_${key}" placeholder="${ph}" style="max-width:420px"><button class="btn sm primary" data-ladd="${key}">＋ Add</button></div></div>`;
+          ${open ? `<div class="dept-more">
+            <label class="wide">Name<input data-l="${key}" data-i="${i}" value="${esc(x.name)}"></label>
+            ${infoFields(key, x, i)}
+          </div>` : ''}`;
+        }).join('') : '<p class="hint">None yet.</p>'}
+        <div class="row" style="margin-top:8px"><input id="new_${key}" placeholder="${L.ph}" style="max-width:420px"><button class="btn sm primary" data-ladd="${key}">＋ Add</button></div></div>`;
     };
-    $('#view').innerHTML =
-      block('Event types', 'typeId', 'Choose a type on each event. Its icon is used unless the event has its own, and a reusable QR code can include every event of a type automatically.', 'e.g. Recital, Dance Concert, Film Screening', true) +
-      block('Departments', 'deptId', 'Choose a department on each event. It prints on signs and shows on the program page; its icon is the fallback when the event type has none. A reusable QR code can include every event in a department automatically.', 'e.g. Culver-Stockton College Music', true) +
-      block('Venues', 'venueId', 'Choose a venue on each event. A reusable QR code can include every event at a venue automatically.', 'e.g. Robert W. Brown Performing Arts Center — Studio');
+    $('#view').innerHTML = block('typeId') + block('deptId') + block('venueId');
+    const rec = (el) => listOf(el.dataset.lk || el.dataset.l)[+el.dataset.i];
     $$('[data-lico]').forEach((b) => (b.onclick = () => {
       const x = listOf(b.dataset.lico)[+b.dataset.i];
       openIconPicker(b, { allowAuto: false, onPick: (v) => { x.icon = v; setDirty(true); renderLists(); } });
     }));
-    $$('[data-l]').forEach((inp) => inp.addEventListener('input', () => { listOf(inp.dataset.l)[+inp.dataset.i].name = inp.value; setDirty(true); }));
-    $$('[data-dmore]').forEach((b) => (b.onclick = () => { const x = data.depts[+b.dataset.dmore]; openDepts.has(x.id) ? openDepts.delete(x.id) : openDepts.add(x.id); renderLists(); }));
-    $$('[data-dk]').forEach((inp) => {
-      const k = inp.dataset.dk, x = data.depts[+inp.dataset.i];
-      inp.addEventListener('input', () => { x[k] = inp.value.trim(); setDirty(true); });
+    $$('[data-l]').forEach((inp) => inp.addEventListener('input', () => {
+      rec(inp).name = inp.value; setDirty(true);
+      $$(`[data-l="${inp.dataset.l}"][data-i="${inp.dataset.i}"]`).forEach((o) => { if (o !== inp) o.value = inp.value; });
+    }));
+    $$('[data-more]').forEach((b) => (b.onclick = () => {
+      const id = b.dataset.more + ':' + listOf(b.dataset.more)[+b.dataset.i].id;
+      openRows.has(id) ? openRows.delete(id) : openRows.add(id); renderLists();
+    }));
+    $$('[data-f]').forEach((inp) => {
+      const k = inp.dataset.f, x = rec(inp), base = inp.dataset.social ? (DPS.SOCIAL.find((s) => s[0] === k) || [])[2] : null;
+      inp.addEventListener('input', () => { const v = inp.value.trim(); if (v) x[k] = v; else delete x[k]; setDirty(true); });
       if (k === 'color') inp.addEventListener('change', () => renderLists());
-      if (k === 'website') inp.addEventListener('change', () => {
-        let v = inp.value.trim();
-        if (v && !/^https?:\/\//i.test(v)) v = 'https://' + v;
-        v = v.replace(/^http:\/\//i, 'https://');
-        x.website = v; inp.value = v; setDirty(true);
-      });
+      if (inp.dataset.url || base) inp.addEventListener('change', () => { const v = fixUrl(inp.value, base); if (v) x[k] = v; else delete x[k]; inp.value = v; setDirty(true); });
     });
-    // Web addresses: add https://, and turn a bare @handle into the full social media link.
-    const fixUrl = (v, base) => {
-      v = v.trim();
-      if (!v) return '';
-      if (base && /^@?[A-Za-z0-9._-]+$/.test(v)) return base + v.replace(/^@/, '');
-      if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
-      return v.replace(/^http:\/\//i, 'https://');
-    };
-    $$('[data-dsoc]').forEach((inp) => {
-      const k = inp.dataset.dsoc, x = data.depts[+inp.dataset.i], base = (DPS.SOCIAL.find((s) => s[0] === k) || [])[2];
-      inp.addEventListener('input', () => { x[k] = inp.value.trim(); setDirty(true); });
-      inp.addEventListener('change', () => { const v = fixUrl(inp.value, base); if (v) x[k] = v; else delete x[k]; inp.value = v; setDirty(true); });
-    });
-    $$('[data-dlink]').forEach((inp) => {
-      const x = data.depts[+inp.dataset.i], l = x.links[+inp.dataset.j], k = inp.dataset.dlink;
+    $$('[data-link]').forEach((inp) => {
+      const l = rec(inp).links[+inp.dataset.j], k = inp.dataset.link;
       inp.addEventListener('input', () => { l[k] = inp.value.trim(); setDirty(true); });
       if (k === 'url') inp.addEventListener('change', () => { l.url = fixUrl(inp.value); inp.value = l.url; setDirty(true); });
     });
-    $$('[data-dlinkadd]').forEach((b) => (b.onclick = () => { const x = data.depts[+b.dataset.dlinkadd]; (x.links ||= []).push({ label: '', url: '' }); setDirty(true); renderLists(); }));
-    $$('[data-dlinkdel]').forEach((b) => (b.onclick = () => { const x = data.depts[+b.dataset.i]; x.links.splice(+b.dataset.dlinkdel, 1); if (!x.links.length) delete x.links; setDirty(true); renderLists(); }));
-    $$('[data-dclear]').forEach((b) => (b.onclick = () => { delete data.depts[+b.dataset.i][b.dataset.dclear]; setDirty(true); renderLists(); }));
-    $$('[data-dlogo]').forEach((inp) => (inp.onchange = async () => {
-      const f = inp.files[0], x = data.depts[+inp.dataset.dlogo];
+    $$('[data-linkadd]').forEach((b) => (b.onclick = () => { (rec(b).links ||= []).push({ label: '', url: '' }); setDirty(true); renderLists(); }));
+    $$('[data-linkdel]').forEach((b) => (b.onclick = () => { const x = rec(b); x.links.splice(+b.dataset.linkdel, 1); if (!x.links.length) delete x.links; setDirty(true); renderLists(); }));
+    $$('[data-fclear]').forEach((b) => (b.onclick = () => { delete rec(b)[b.dataset.fclear]; setDirty(true); renderLists(); }));
+    $$('[data-fimg]').forEach((inp) => (inp.onchange = async () => {
+      const f = inp.files[0], x = rec(inp);
       if (!f) return;
-      if (f.size > 1024 * 1024) return toast('Keep the logo under 1 MB.', true);
-      try { toast('Uploading logo…'); x.logo = await uploadBlob('icons', f, f.name); setDirty(true); renderLists(); toast('Logo added — publish to show it.'); }
+      if (f.size > 1024 * 1024) return toast('Keep pictures under 1 MB.', true);
+      try { toast('Uploading picture…'); x[inp.dataset.fimg] = await uploadBlob('icons', f, f.name); setDirty(true); renderLists(); toast('Picture added — publish to show it.'); }
       catch (err) { toast(err.message, true); }
     }));
     $$('[data-ladd]').forEach((b) => (b.onclick = () => {
@@ -1157,7 +1199,8 @@
       const name = inp.value.trim();
       if (!name) return;
       if (list.some((x) => x.name.toLowerCase() === name.toLowerCase())) return toast('That one is already on the list.', true);
-      list.push({ id: uniqueListId(list, name, key === 'venueId' ? 'venue' : key === 'typeId' ? 'type' : 'dept'), name, ...(key === 'venueId' ? {} : { icon: '' }) });
+      const x = { id: uniqueListId(list, name, LIST_INFO[key].noun), name, ...(LIST_INFO[key].icon ? { icon: '' } : {}) };
+      list.push(x); openRows.add(key + ':' + x.id);
       setDirty(true); renderLists();
     }));
     $$('[data-ldel]').forEach((b) => (b.onclick = () => {
