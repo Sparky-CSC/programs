@@ -354,8 +354,93 @@
     return out;
   }
 
+  /* Before layout: read where each floating picture or text box belongs, and drop Word's saved page break when it
+     only repeats a page break the author put there (otherwise every such break gives a blank page). */
+  const EMU_PX = 9525; // English Metric Units per CSS pixel
+  async function prepareDocx(buf, JSZip) {
+    const zip = await JSZip.loadAsync(buf);
+    const f = zip.file('word/document.xml');
+    if (!f) return { buf, anchors: null };
+    let xml = await f.async('string');
+
+    // 1. Saved page breaks that come right after a page or section break, with nothing on the page in between.
+    let pending = false, changed = false;
+    xml = xml.replace(/<w:br\b[^>]*w:type="page"[^>]*\/>|<\/w:sectPr>|<w:lastRenderedPageBreak\/>|<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:drawing>|<w:pict>/g, (m, text) => {
+      if (m.startsWith('<w:br') || m === '</w:sectPr>') { pending = true; return m; }
+      if (m === '<w:lastRenderedPageBreak/>') { if (pending) { pending = false; changed = true; return ''; } return m; }
+      if (m === '<w:drawing>' || m === '<w:pict>' || (text && text.trim())) pending = false;
+      return m;
+    });
+
+    // 2. Every drawing in the body, in order (pictures inside text boxes don't count; for a shape with a
+    //    fallback copy, the first copy describes it).
+    const bodyXml = xml.replace(/<w:txbxContent>[\s\S]*?<\/w:txbxContent>/g, '').replace(/<w:hdr[\s\S]*?<\/w:hdr>|<w:ftr[\s\S]*?<\/w:ftr>/g, '');
+    const anchors = [];
+    const grab = (d, re) => { const m = d.match(re); return m ? m[1] : ''; };
+    const describe = (d) => {
+      if (!/<wp:anchor\b/.test(d)) return { inline: true };
+      const ph = grab(d, /<wp:positionH\b([\s\S]*?)<\/wp:positionH>/), pv = grab(d, /<wp:positionV\b([\s\S]*?)<\/wp:positionV>/);
+      return {
+        hRel: grab(ph, /relativeFrom="([^"]+)"/), hAlign: grab(ph, /<wp:align>([^<]+)</), hOff: +grab(ph, /<wp:posOffset>(-?\d+)</) || 0,
+        vRel: grab(pv, /relativeFrom="([^"]+)"/), vAlign: grab(pv, /<wp:align>([^<]+)</), vOff: +grab(pv, /<wp:posOffset>(-?\d+)</) || 0,
+        cx: +grab(d, /<wp:extent cx="(\d+)"/) || 0, cy: +grab(d, /<wp:extent [^>]*cy="(\d+)"/) || 0,
+        free: /<wp:wrapNone\/>/.test(d), behind: /behindDoc="1"/.test(d),
+      };
+    };
+    const re = /<mc:AlternateContent>([\s\S]*?)<\/mc:AlternateContent>|<w:drawing>([\s\S]*?)<\/w:drawing>|<w:pict>([\s\S]*?)<\/w:pict>/g;
+    let m;
+    while ((m = re.exec(bodyXml))) {
+      if (m[1] != null) { const d = (m[1].match(/<w:drawing>[\s\S]*?<\/w:drawing>/) || [''])[0]; anchors.push(d ? describe(d) : { inline: true }); }
+      else if (m[2] != null) anchors.push(describe(m[2]));
+      else anchors.push({ inline: true, vml: true });
+    }
+    if (changed) zip.file('word/document.xml', xml);
+    return { buf: changed ? await zip.generateAsync({ type: 'arraybuffer' }) : buf, anchors };
+  }
+
+  /* After layout: put floating pictures and text boxes where Word puts them (docx-preview keeps their vertical
+     offset but always starts them at the left margin). Only free-floating ones ("in front of / behind text"). */
+  function placeAnchors(body, anchors) {
+    if (!anchors || !anchors.length) return;
+    const els = [...body.querySelectorAll('section.docx > article img, section.docx > article svg')]
+      .filter((e) => !(e.parentElement && e.parentElement.closest('svg')));
+    if (els.length !== anchors.length) return; // can't match them up safely: leave the layout as it is
+    const jobs = [];
+    els.forEach((el, i) => {
+      const a = anchors[i];
+      if (a.inline || !a.free || !a.cx) return;
+      const sec = el.closest('section.docx');
+      const sr = sec.getBoundingClientRect(), er = el.getBoundingClientRect();
+      jobs.push({ el, a, sec, top: er.top - sr.top });
+    });
+    jobs.forEach(({ el, a, sec, top }) => {
+      const cs = getComputedStyle(sec);
+      const padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0, padT = parseFloat(cs.paddingTop) || 0, padB = parseFloat(cs.paddingBottom) || 0;
+      const pageW = sec.offsetWidth, pageH = sec.offsetHeight;
+      const w = a.cx / EMU_PX, h = a.cy / EMU_PX;
+      const span = { page: [0, pageW], leftMargin: [0, padL], rightMargin: [pageW - padR, padR] }[a.hRel] || [padL, pageW - padL - padR];
+      const left = a.hAlign
+        ? span[0] + ({ left: 0, inside: 0, center: (span[1] - w) / 2, right: span[1] - w, outside: span[1] - w }[a.hAlign] ?? 0)
+        : span[0] + a.hOff / EMU_PX;
+      let y = top;
+      const vspan = { page: [0, pageH], margin: [padT, pageH - padT - padB], topMargin: [0, padT], bottomMargin: [pageH - padB, padB] }[a.vRel];
+      if (vspan) y = a.vAlign ? vspan[0] + ({ top: 0, inside: 0, center: (vspan[1] - h) / 2, bottom: vspan[1] - h, outside: vspan[1] - h }[a.vAlign] ?? 0) : vspan[0] + a.vOff / EMU_PX;
+      const holder = document.createElement('div');
+      holder.style.cssText = `position:absolute;left:${left}px;top:${y}px;width:${w}px;height:${h}px;z-index:${a.behind ? 0 : 2};`;
+      const wrap = el.tagName === 'IMG' ? el.parentElement : null;
+      if (el.tagName === 'IMG') el.style.cssText = 'position:static;display:block;width:100%;height:100%;';
+      else { el.style.position = 'static'; el.style.margin = '0'; el.style.width = '100%'; el.style.height = '100%'; }
+      holder.appendChild(el);
+      if (wrap && !wrap.children.length && /inline-block/.test(wrap.getAttribute('style') || '')) wrap.remove();
+      sec.style.position = 'relative';
+      const art = sec.querySelector(':scope > article');
+      if (art && !art.style.position) { art.style.position = 'relative'; art.style.zIndex = '1'; }
+      sec.appendChild(holder);
+    });
+  }
+
   async function wordPagesExact(file, opts, status) {
-    await loadScript('jszip.min.js', 'JSZip');
+    const JSZip = await loadScript('jszip.min.js', 'JSZip');
     const [docx, h2c] = await Promise.all([loadScript('docx-preview.min.js', 'docx'), loadScript('html2canvas.min.js', 'html2canvas')]);
     status(`${file.name}: laying out pages`);
     const host = document.createElement('div');
@@ -368,7 +453,8 @@
     host.insertAdjacentHTML('afterbegin', `<style>${EXACT_CSS}</style>`);
     document.body.appendChild(host);
     try {
-      await docx.renderAsync(await file.arrayBuffer(), body, styleBox, {
+      const prep = await prepareDocx(await file.arrayBuffer(), JSZip);
+      await docx.renderAsync(prep.buf, body, styleBox, {
         className: 'docx', inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: false,
         ignoreWidth: false, ignoreHeight: false, ignoreFonts: false, experimental: true, useBase64URL: true,
         renderHeaders: true, renderFooters: true, renderFootnotes: true, renderEndnotes: true,
@@ -378,6 +464,7 @@
       host.querySelectorAll('script, iframe, object, embed').forEach((x) => x.remove());
       await Promise.all([...host.querySelectorAll('img')].map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; }))));
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      placeAnchors(body, prep.anchors);
 
       // A page holds what Word put on it. If text runs past the bottom (fonts differ, or the file has no saved
       // page breaks), the overflow moves to a new page that repeats the header and footer.
