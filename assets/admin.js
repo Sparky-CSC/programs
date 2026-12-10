@@ -43,7 +43,7 @@
     m.classList.toggle('saved', !dirty);
     if (dirty) {
       const left = mins > 0 && !autoOff ? Math.ceil((dirtySince + mins * 60000 - Date.now()) / 60000) : null;
-      m.textContent = left == null ? 'Unsaved changes' : left <= 0 ? 'Auto-publishing…' : `Unsaved — auto-publishes in ${left} min`;
+      m.textContent = left == null ? 'Unsaved changes' : left <= 0 ? 'Auto-publishing…' : `Unsaved. Auto-publishes in ${left} min`;
       m.hidden = false;
     } else if (lastSaved) {
       m.textContent = 'Published ' + lastSaved.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -93,7 +93,7 @@
     if (!tokenOk()) {
       idToken = null; store.set('dps.idt', null);
       if (window.google) google.accounts.id.prompt();
-      showGate('Your sign-in expired. Please sign in again — your unpublished changes are still here.');
+      showGate('Your sign-in expired. Please sign in again. Your unpublished changes are still here.');
       $('#app').hidden = !me; // keep work visible underneath
       throw new Error('Please sign in again, then try that again.');
     }
@@ -122,7 +122,7 @@
           : '<button class="btn primary" id="reqBtn">Request access</button>'
       );
       if ($('#reqBtn')) $('#reqBtn').onclick = async () => {
-        try { await api('request_access', { name: me.name }); showGate(`Request sent for <b>${esc(me.email)}</b>.`, '<p class="muted">An admin will approve it — then reload this page.</p>'); }
+        try { await api('request_access', { name: me.name }); showGate(`Request sent for <b>${esc(me.email)}</b>.`, '<p class="muted">Once an admin approves it, reload this page.</p>'); }
         catch (e) { toast(e.message, true); }
       };
       return;
@@ -205,7 +205,7 @@
       if (!auto) toast('Published. Phones will see it within a minute.');
     } catch (e) {
       if (auto) autoOff = true; // don't keep retrying; the button still works
-      toast((auto ? 'Auto-publish stopped — ' : 'Publish failed — ') + e.message, true);
+      toast((auto ? 'Auto-publish stopped: ' : 'Publish failed: ') + e.message, true);
     } finally {
       publishing = false;
       btn.textContent = 'Publish changes'; btn.disabled = !dirty;
@@ -327,7 +327,7 @@
       <div class="toolbar">
         <div class="filters">${chip('all', 'All')}${chip('live', 'Live')}${chip('sched', 'Scheduled')}${chip('draft', 'Drafts')}${chip('closed', 'Expired')}</div>
         <div class="row"><a class="btn" href="${esc(siteBase())}" target="_blank" rel="noopener">View public page ↗</a>
-        <button class="btn primary" id="newEv">＋ New event</button></div>
+        <button class="btn primary" id="newEv">New event</button></div>
       </div>
       ${evs.length ? `<div class="ev-list">${evs.map((ev) => {
         const [cls, label] = statusOf(ev);
@@ -336,9 +336,9 @@
         return `<div class="ev ticket" style="--ev:${safeColor(ev.accent, '#a12b3b')}">
           <div class="stub" ${cover ? `style="background-image:url('${esc(cover)}')"` : ''}>${cover ? '' : DPS.iconHtml(DPS.iconFor(data, ev))}</div>
           <div class="body"><h3>${esc(ev.title)} <span class="badge ${cls}">${esc(label)}</span></h3>
-            <div class="sub">${[DPS.typeName(data, ev), DPS.deptFor(data, ev), ev.dates, DPS.venueName(data, ev)].filter(Boolean).map(esc).join('<span class="sep"></span>') || '—'}</div>
-            <div class="sub">${docs ? '📄 ' + docs : '<span class="warn-text">No documents yet</span>'}</div>
-            <div class="sub">🕑 ${esc(windowText(ev))}${allCodesOf(ev).length ? '<span class="sep"></span>🔁 ' + allCodesOf(ev).map((t) => esc(t.name)).join(', ') : ''}</div></div>
+            <div class="sub">${[DPS.typeName(data, ev), DPS.deptFor(data, ev), ev.dates, DPS.venueName(data, ev)].filter(Boolean).map(esc).join('<span class="sep"></span>') || 'No details yet'}</div>
+            <div class="sub">${docs ? '<span class="meta-k">Documents</span>' + docs : '<span class="warn-text">No documents yet</span>'}</div>
+            <div class="sub"><span class="meta-k">Shows</span>${esc(windowText(ev))}${allCodesOf(ev).length ? '<span class="sep"></span><span class="meta-k">Codes</span>' + allCodesOf(ev).map((t) => esc(t.name)).join(', ') : ''}</div></div>
           <div class="acts">
             <button class="btn sm" data-act="edit" data-id="${esc(ev.id)}">Edit</button>
             <button class="btn sm" data-act="qr" data-id="${esc(ev.id)}">Sign / QR / NFC</button>
@@ -383,7 +383,7 @@
 
   /* ---------------- event editor ---------------- */
   let ed = null;
-  const DOC_ICON = { pdf: '📕', word: '📘', images: '🖼️', link: '🔗', text: '📝', flipbook: '📖' };
+  const DOC_ICON = { pdf: 'PDF', word: 'Word', images: 'Images', link: 'Link', text: 'Text', flipbook: 'Book' };
 
   function openEditor(ev) {
     const isNew = !ev;
@@ -409,13 +409,13 @@
       <fieldset><legend>About the event</legend>
         <div class="grid2">
           <label class="span2">Title *<input id="fTitle" value="${esc(e.title)}" placeholder="Seven Brides for Seven Brothers"></label>
-          <label>Department<select id="fDept">${pick(data.depts, e.deptId, '— none —')}<option value="__new">＋ Add a department…</option></select></label>
-          <label>Event type<select id="fType">${pick(data.types, e.typeId, '— none —')}<option value="__new">＋ Add a type…</option></select></label>
+          <label>Department<select id="fDept">${pick(data.depts, e.deptId, 'None')}<option value="__new">Add a department…</option></select></label>
+          <label>Event type<select id="fType">${pick(data.types, e.typeId, 'None')}<option value="__new">Add a type…</option></select></label>
           <label class="span2">Icon<span class="row"><button type="button" class="ico-btn" id="fIcon" aria-label="Choose icon"></button><span class="hint" id="fIconHint" style="margin:0"></span></span></label>
           <label>Small heading above title<input id="fKicker" value="${esc(e.kicker)}" placeholder="C-SC Theatre presents"></label>
           <label>Subtitle<input id="fSubtitle" value="${esc(e.subtitle)}" placeholder="A musical in two acts"></label>
           <label>Dates (as shown)<input id="fDates" value="${esc(e.dates)}" placeholder="Feb 19–22, 2027"></label>
-          <label class="span2">Venue<select id="fVenue">${pick(data.venues, e.venueId, '— none —')}<option value="__new">＋ Add a venue…</option></select></label>
+          <label class="span2">Venue<select id="fVenue">${pick(data.venues, e.venueId, 'None')}<option value="__new">Add a venue…</option></select></label>
           <label class="span2">Web address name
             <input id="fSlug" value="${esc(e.slug)}" placeholder="seven-brides">
             <span class="hint" id="slugHint"></span></label>
@@ -425,9 +425,9 @@
       <fieldset><legend>When patrons can see it</legend>
         <div class="grid2">
           <label>Status<select id="fStatus">
-            <option value="draft">Draft — hidden</option>
-            <option value="live">Live — visible between the times below</option>
-            <option value="archived">Archived — closed</option></select></label>
+            <option value="draft">Draft: hidden</option>
+            <option value="live">Live: visible between the times below</option>
+            <option value="archived">Archived: closed</option></select></label>
           <label>Accent color<input id="fAccent" type="color" value="${esc(safeColor(e.accent))}"></label>
           <label>Program opens<input id="fFrom" type="datetime-local" value="${esc(toLocalInput(e.showFrom))}"></label>
           <label>Program expires<input id="fUntil" type="datetime-local" value="${esc(toLocalInput(e.showUntil, true))}"></label>
@@ -442,7 +442,7 @@
       <fieldset><legend>Reusable QR codes &amp; NFC tags</legend>
         <p class="hint" style="margin:0 0 8px">Tick the printed codes this program should appear on. While it's live, scanning or tapping that code opens it.</p>
         <div class="st-evs" id="codeList"></div>
-        <div class="row" style="margin-top:8px"><input id="newCodeName" placeholder="New code, e.g. Dance Recitals" style="max-width:260px"><button class="btn sm" id="addCode">＋ Add code</button></div>
+        <div class="row" style="margin-top:8px"><input id="newCodeName" placeholder="New code, e.g. Dance Recitals" style="max-width:260px"><button class="btn sm" id="addCode">Add code</button></div>
       </fieldset>
       <fieldset><legend>Documents</legend>
         <div class="docs" id="docList"></div>
@@ -451,13 +451,13 @@
           <label style="flex:1;min-width:160px">Label for the next document<input id="fNextLabel" list="labelList" placeholder="Program"></label>
         </div>
         <div class="row" style="margin-top:8px">
-          <button class="btn primary" id="addFile">＋ Upload file</button>
-          <button class="btn primary" id="addFlip">＋ Flip book</button>
-          <button class="btn" id="addText">＋ Type text</button>
-          <button class="btn" id="addLink">＋ Link</button>
+          <button class="btn primary" id="addFile">Upload file</button>
+          <button class="btn primary" id="addFlip">Make a flip book</button>
+          <button class="btn" id="addText">Type text</button>
+          <button class="btn" id="addLink">Add a link</button>
           <input type="file" id="filePick" hidden multiple accept=".pdf,.docx,.doc,.rtf,.odt,.pages,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.gif,.txt,.md,application/pdf,image/*,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
         </div>
-        <p class="hint">PDF (best for designed programs), Word .docx, JPG/PNG/WebP images, or .txt. Each file becomes its own tab — e.g. Program, Playbill, Schedule. <b>Flip book</b> turns a PDF, Word file or images into pages patrons turn like a printed program, keeping the document’s fonts, colors and layout.</p>
+        <p class="hint">PDF (best for designed programs), Word .docx, JPG/PNG/WebP images, or .txt. Each file becomes its own tab, such as Program, Playbill or Schedule. <b>Flip book</b> turns a PDF, Word file or images into pages patrons turn like a printed program, keeping the document’s fonts, colors and layout.</p>
         <div id="upStatus" class="hint"></div>
       </fieldset>
       <fieldset><legend>Cover image (optional)</legend>
@@ -497,7 +497,7 @@
     });
     const paintIcon = () => {
       $('#fIcon').innerHTML = DPS.iconHtml(DPS.iconFor(data, e));
-      $('#fIconHint').textContent = e.icon ? 'Chosen for this event — click to change' : 'Automatic — from its event type or department. Click to choose or upload your own.';
+      $('#fIconHint').textContent = e.icon ? 'Chosen for this event. Click to change.' : 'Automatic, from its event type or department. Click to choose or upload your own.';
     };
     paintIcon();
     $('#fIcon').onclick = () => openIconPicker($('#fIcon'), { allowAuto: true, onPick: (v) => { e.icon = v; paintIcon(); } });
@@ -581,7 +581,7 @@
           const auto = (t.venueId || t.deptId || t.typeId) && DPS.tagMatches(data, { ...t, events: [] }, ed.ev);
           return `<label title="${auto ? 'Included automatically by its department/venue/type' : ''}"><input type="checkbox" value="${esc(t.id)}" ${auto || ed.codes.has(t.id) ? 'checked' : ''} ${auto ? 'disabled' : ''}> ${esc(t.name)}${auto ? ' <span class="hint" style="margin:0">(automatic)</span>' : ''}</label>`;
         }).join('')
-      : '<span class="hint">No reusable codes yet — add one below.</span>';
+      : '<span class="hint">No reusable codes yet. Add one below.</span>';
     $$('#codeList input').forEach((cb) => (cb.onchange = () => (cb.checked ? ed.codes.add(cb.value) : ed.codes.delete(cb.value))));
   }
   const trackUploads = (d) => ed.uploaded.push(...[d.path, d.original, ...(d.pages || [])].filter(Boolean));
@@ -604,11 +604,11 @@
       if (d.type === 'word') extra = `<div class="file">${esc(d.file || '')} → shown as a web page${d.convertNote ? ' · ' + esc(d.convertNote) : ''}. Patrons can also download the original. To keep Word’s fonts, colors and layout, make it a flip book.</div>`;
       if (d.type === 'images') extra = `<div class="file">${(d.pages || []).length} image(s)</div>`;
       if (d.type === 'flipbook') extra = `<div class="file">Flip book, ${(d.pages || []).length} page(s)${d.file ? ' from ' + esc(d.file) : ''}${d.convertNote ? ' · ' + esc(d.convertNote) : ''}</div>`;
-      if (['pdf', 'word', 'images'].includes(d.type)) extra += `<button class="btn sm flip-it" data-flip="${i}" title="Turn this into a flip book with page-turning">📖 Make it a flip book</button>`;
-      if (d.type === 'flipbook') extra += `<button class="btn sm flip-it" data-fedit="${i}" title="Change the page order, remove pages or add more">📖 Rearrange or add pages</button>`;
+      if (['pdf', 'word', 'images'].includes(d.type)) extra += `<button class="btn sm flip-it" data-flip="${i}" title="Turn this into a flip book with page-turning">Make it a flip book</button>`;
+      if (d.type === 'flipbook') extra += `<button class="btn sm flip-it" data-fedit="${i}" title="Change the page order, remove pages or add more">Rearrange or add pages</button>`;
       if (d.type === 'link') extra = `<input data-k="url" data-i="${i}" value="${esc(d.url)}" placeholder="https://…"><input data-k="note" data-i="${i}" value="${esc(d.note || '')}" placeholder="Short note (optional)">`;
       if (d.type === 'text') extra = `<textarea data-k="body" data-i="${i}" placeholder="Type here. Start a line with '# ' to make a heading. Leave a blank line between paragraphs.">${esc(d.body || '')}</textarea>`;
-      return `<div class="doc-row"><div class="kind" title="${esc(d.type)}">${DOC_ICON[d.type] || '📄'}</div>
+      return `<div class="doc-row"><div class="kind" title="${esc(d.type)}"><span class="kind-tag">${DOC_ICON[d.type] || 'File'}</span></div>
         <div class="info"><input data-k="label" data-i="${i}" value="${esc(d.label)}" list="labelList" aria-label="Tab label">${extra}</div>
         <div class="ctl">
           <button class="btn sm" data-mv="-1" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
@@ -636,7 +636,7 @@
       originalPath: opts.originalPath || '', warnings: 0, view: null, busy: false, focus: 0,
     };
     $('#flipBody').innerHTML = `
-      <div class="fbm-drop" id="fbmDrop"><div class="big">📖</div>
+      <div class="fbm-drop" id="fbmDrop">
         ${fm.edit ? 'Add pages: drop' : 'Drop'} a PDF, Word (.docx), JPG or PNG here, or <button class="btn sm" id="fbmPickBtn">choose files</button>
         <input type="file" id="fbmPick" hidden multiple accept="${DPSFlip.ACCEPT}">
         <p class="hint">Every page of each file is added to the end of the book. Then drag pages into the order you want.</p></div>
@@ -650,7 +650,7 @@
       <div class="fbm-pages-head" id="fbmPagesHead" hidden>
         <h3>Pages <span class="hint" id="fbmCount"></span></h3>
         <span class="hint">Drag a page to move it, or use ‹ ›. The cover shows alone; after that, pages 2–3, 4–5… face each other.</span>
-        <button class="btn sm" id="fbmBlank" title="Add an empty white page at the end">＋ Blank page</button>
+        <button class="btn sm" id="fbmBlank" title="Add an empty white page at the end">Add a blank page</button>
       </div>
       <ol class="fbm-grid" id="fbmGrid" aria-label="Pages"></ol>
       <div class="fbm-preview" id="fbmPreview" hidden></div>`;
@@ -683,7 +683,7 @@
     const firstNew = fm.items.length;
     try {
       for (const f of ok) {
-        const out = await DPSFlip.make([f], { quality: $('#fbmQuality').value, word: $('#fbmWord').value, paper: $('#fbmPaper').value, onStatus: (m) => st('Making pages — ' + m) });
+        const out = await DPSFlip.make([f], { quality: $('#fbmQuality').value, word: $('#fbmWord').value, paper: $('#fbmPaper').value, onStatus: (m) => st('Making pages: ' + m) });
         if (!fm) return;
         fm.items.push(...out.pages.map((p) => ({ blob: p.blob, w: p.w, h: p.h, url: URL.createObjectURL(p.blob) })));
         fm.warnings += out.warnings;
@@ -891,12 +891,12 @@
       let files = [], originalPath = '';
       if (d.type === 'pdf') { files = [await grab(d.path, d.file || baseName(d.path))]; originalPath = d.path; }
       else if (d.type === 'word') {
-        if (!d.original) throw new Error('The original Word file isn’t stored for this document. Upload it again with ＋ Flip book.');
+        if (!d.original) throw new Error('The original Word file isn’t stored for this document. Upload it again with Make a flip book.');
         files = [await grab(d.original, d.file || baseName(d.original))]; originalPath = d.original;
       } else if (d.type === 'images') files = await Promise.all((d.pages || []).map((p) => grab(p, baseName(p))));
       openFlipMaker({ files, label: d.label, replace: i, originalPath });
     } catch (err) { toast(err.message, true); }
-    finally { btn.disabled = false; btn.textContent = '📖 Make it a flip book'; }
+    finally { btn.disabled = false; btn.textContent = 'Make it a flip book'; }
   }
 
   // "Rearrange pages" on a flip book: its stored pages, ready to reorder, remove or add to. Nothing is converted again.
@@ -905,7 +905,7 @@
     const items = (d.pages || []).map((p, k) => ({ path: p, url: fileUrl(p), w: (d.sizes && d.sizes[k] && d.sizes[k][0]) || 0, h: (d.sizes && d.sizes[k] && d.sizes[k][1]) || 0 }));
     const sources = d.original ? [d.file || 'original'] : String(d.file || '').split(', ').filter(Boolean);
     openFlipMaker({ items, label: d.label, replace: i, edit: true, sources: d.original ? sources : (sources.length === 1 ? [...sources, ''] : sources), originalPath: d.original || '' });
-    $('#fbmStatus').textContent = `${items.length} page(s). Drag to rearrange, ✕ to remove, or drop more files above to add pages.`;
+    $('#fbmStatus').textContent = `${items.length} page(s). Drag to rearrange, press × to remove, or drop more files above to add pages.`;
     refreshFlipPreview();
   }
 
@@ -970,8 +970,8 @@
     const anywhere = indexed.filter(([t]) => !t.venueId || !data.venues.some((v) => v.id === t.venueId));
     if (anywhere.length) groups.push([groups.length ? 'Any location' : 'Reusable codes', groups.length ? 'department or type codes that work everywhere' : '', anywhere]);
     $('#view').innerHTML = `
-      <div class="toolbar"><p class="muted" style="margin:0;max-width:680px">Print a <b>reusable code</b> once and keep using it. Set a code to a <b>department</b> (e.g. every Music event), a <b>venue</b> (e.g. everything in the PAC lobby), an <b>event type</b> (e.g. every Lecture), or any mix — new events land on the right signs by themselves. Tick extra events by hand if you need to. Each program's open/expire times decide what a scan shows right now.</p>
-        <div class="row">${data.venues.length ? '<button class="btn" id="perVenue">＋ Codes for every venue</button>' : ''}<button class="btn primary" id="newSt">＋ New code</button></div></div>
+      <div class="toolbar"><p class="muted" style="margin:0;max-width:680px">Print a <b>reusable code</b> once and keep using it. Set a code to a <b>department</b> (e.g. every Music event), a <b>venue</b> (e.g. everything in the PAC lobby), an <b>event type</b> (e.g. every Lecture), or any mix, and new events land on the right signs by themselves. Tick extra events by hand if you need to. Each program's open/expire times decide what a scan shows right now.</p>
+        <div class="row">${data.venues.length ? '<button class="btn" id="perVenue">Codes for every venue</button>' : ''}<button class="btn primary" id="newSt">New code</button></div></div>
       ${data.tags.length ? groups.map(([title, note, items]) => `<h3 class="grp">${esc(title)}${note ? `<span class="hint">${esc(note)}</span>` : ''}</h3><div class="st-list">${items.map(([t, i]) => {
         const rule = t.venueId || t.deptId || t.typeId;
         const auto = rule ? data.events.filter((ev) => DPS.tagMatches(data, { ...t, events: [] }, ev)) : [];
@@ -987,11 +987,11 @@
           </div>
           <div class="row"><button class="btn sm primary" data-tq="${i}">Sign / QR / NFC</button><a class="btn sm" href="${esc(stationUrl(t))}" target="_blank" rel="noopener">Open ↗</a>
           <button class="btn sm danger" data-td="${i}">Delete</button></div></div>
-          <label class="posted"><span>Where it's posted</span><input data-tpost="${i}" value="${esc(t.posted || '')}" placeholder="e.g. Lobby east wall, box office window — 2 signs, 2 NFC tags"></label>
+          <label class="posted"><span>Where it's posted</span><input data-tpost="${i}" value="${esc(t.posted || '')}" placeholder="e.g. Lobby east wall, box office window (2 signs, 2 NFC tags)"></label>
           <p class="hint" style="margin:0 0 6px">${esc(stationUrl(t))} · ${nowText(t)}${(() => { const n = data.signs.filter((s) => s.codeId === t.id).length; return n ? ` · ${n} tag${n > 1 ? 's' : ''} on the Tags tab open this code` : ''; })()}</p>
-          <p class="hint" style="margin:0 0 8px">${rule ? `Included automatically (${auto.length}): ${auto.map((ev) => esc(ev.title) + (isLive(ev) ? ' <span class="badge live">live</span>' : '')).join(', ') || 'none yet'}` : 'No department, venue or type chosen — only the events ticked below are on this code.'}</p>
+          <p class="hint" style="margin:0 0 8px">${rule ? `Included automatically (${auto.length}): ${auto.map((ev) => esc(ev.title) + (isLive(ev) ? ' <span class="badge live">live</span>' : '')).join(', ') || 'none yet'}` : 'No department, venue or type chosen, so only the events ticked below are on this code.'}</p>
           <div class="st-evs">${others.length ? `<span class="hint" style="margin:0;width:100%">${rule ? 'Also include:' : 'Events on this code:'}</span>` + others.map((ev) => `<label><input type="checkbox" data-te="${i}" value="${esc(ev.id)}" ${(t.events || []).includes(ev.id) ? 'checked' : ''}> ${esc(ev.title)} ${isLive(ev) ? '<span class="badge live">live</span>' : ''}</label>`).join('') : (data.events.length ? '' : '<span class="muted">Create events first.</span>')}</div>
-        </div>`; }).join('')}</div>`).join('') : `<div class="empty-box">No reusable codes yet. Make one per department (Theatre, Music) or per place — or press “Codes for every venue”.</div>`}`;
+        </div>`; }).join('')}</div>`).join('') : `<div class="empty-box">No reusable codes yet. Make one per department (Theatre, Music) or per place, or press “Codes for every venue”.</div>`}`;
     if ($('#perVenue')) $('#perVenue').onclick = () => {
       let made = 0;
       data.venues.forEach((v) => {
@@ -1000,7 +1000,7 @@
         made++;
       });
       if (made) setDirty(true);
-      toast(made ? `Made ${made} code${made > 1 ? 's' : ''} — one per venue.` : 'Every venue already has its own code.');
+      toast(made ? `Made ${made} code${made > 1 ? 's' : ''}, one per venue.` : 'Every venue already has its own code.');
       renderStations();
     };
     $$('[data-tpost]').forEach((inp) => inp.addEventListener('input', () => { data.tags[+inp.dataset.tpost].posted = inp.value; setDirty(true); }));
@@ -1099,7 +1099,7 @@
       ],
     },
     venueId: {
-      title: 'Venues', noun: 'venue', icon: false, ph: 'e.g. Robert W. Brown Performing Arts Center — Studio',
+      title: 'Venues', noun: 'venue', icon: false, ph: 'e.g. Robert W. Brown Performing Arts Center, Studio',
       hint: 'Choose a venue on each event. A reusable QR code can include every event at a venue automatically. Its address, directions and notes show on the program page.',
       fields: [
         ['address', 'text', 'Street address', 'Patrons get a Directions button from this.', 'e.g. 1 College Hill, Canton, MO 63435'],
@@ -1134,7 +1134,7 @@
       if (kind === 'social') return `<h4>${label}</h4>` + DPS.SOCIAL.map(([s, sl]) => `<label>${sl}<input data-f="${s}" data-social="${esc(s)}" ${at} value="${val(s)}" placeholder="@handle or full link" inputmode="url"></label>`).join('');
       if (kind === 'links') return `<h4>${label}</h4><div class="wide dept-links">
           ${(x.links || []).map((l, j) => `<div class="row"><input data-link="label" data-j="${j}" ${at} value="${esc(l.label || '')}" placeholder="e.g. Buy tickets" style="max-width:220px"><input data-link="url" data-j="${j}" ${at} value="${esc(l.url || '')}" placeholder="https://…" inputmode="url"><button class="btn sm danger" data-linkdel="${j}" ${at} aria-label="Remove link">✕</button></div>`).join('')}
-          <div><button class="btn sm" data-linkadd="1" ${at}>＋ Add a link</button></div></div>`;
+          <div><button class="btn sm" data-linkadd="1" ${at}>Add a link</button></div></div>`;
       if (kind === 'note') return `<label class="wide">${label}${h}<textarea data-f="${k}" ${at} maxlength="1000" placeholder="${esc(ph || '')}">${val(k)}</textarea></label>`;
       return '';
     }).join('');
@@ -1157,7 +1157,7 @@
             ${infoFields(key, x, i)}
           </div>` : ''}`;
         }).join('') : '<p class="hint">None yet.</p>'}
-        <div class="row" style="margin-top:8px"><input id="new_${key}" placeholder="${L.ph}" style="max-width:420px"><button class="btn sm primary" data-ladd="${key}">＋ Add</button></div></div>`;
+        <div class="row" style="margin-top:8px"><input id="new_${key}" placeholder="${L.ph}" style="max-width:420px"><button class="btn sm primary" data-ladd="${key}">Add</button></div></div>`;
     };
     $('#view').innerHTML = block('typeId') + block('deptId') + block('venueId');
     const rec = (el) => listOf(el.dataset.lk || el.dataset.l)[+el.dataset.i];
@@ -1191,7 +1191,7 @@
       const f = inp.files[0], x = rec(inp);
       if (!f) return;
       if (f.size > 1024 * 1024) return toast('Keep pictures under 1 MB.', true);
-      try { toast('Uploading picture…'); x[inp.dataset.fimg] = await uploadBlob('icons', f, f.name); setDirty(true); renderLists(); toast('Picture added — publish to show it.'); }
+      try { toast('Uploading picture…'); x[inp.dataset.fimg] = await uploadBlob('icons', f, f.name); setDirty(true); renderLists(); toast('Picture added. Publish to show it.'); }
       catch (err) { toast(err.message, true); }
     }));
     $$('[data-ladd]').forEach((b) => (b.onclick = () => {
@@ -1222,8 +1222,8 @@
     try { u = await api('users_list'); } catch (e) { $('#view').innerHTML = `<div class="empty-box">${esc(e.message)}</div>`; return; }
     if (view !== 'users') return;
     const roleSel = (email, role, self) => `<select data-role="${esc(email)}" ${self ? 'disabled title="You can’t change your own role"' : ''}>
-      <option value="editor" ${role === 'editor' ? 'selected' : ''}>Editor — events, uploads, signs</option>
-      <option value="admin" ${role === 'admin' ? 'selected' : ''}>Admin — everything + users</option></select>`;
+      <option value="editor" ${role === 'editor' ? 'selected' : ''}>Editor: events, uploads, signs</option>
+      <option value="admin" ${role === 'admin' ? 'selected' : ''}>Admin: everything, plus users</option></select>`;
     $('#view').innerHTML = `
       ${u.requests.length ? `<div class="panel"><strong>Waiting for approval</strong>
         <table class="utable">${u.requests.map((r) => `<tr><td><b>${esc(r.name || '—')}</b><div class="hint">${esc(r.email)}</div></td>
@@ -1237,7 +1237,7 @@
           <select id="uRole" style="max-width:220px"><option value="editor">Editor</option><option value="admin">Admin</option></select>
           <button class="btn primary" id="uAdd">Add</button>
         </div>
-        <p class="hint">Only @culver.edu Google accounts can sign in. Editors can create and change events, upload programs and print signs. Admins can also manage this list. People who sign in without access can press “Request access” — they'll show up above.</p>
+        <p class="hint">Only @culver.edu Google accounts can sign in. Editors can create and change events, upload programs and print signs. Admins can also manage this list. People who sign in without access can press “Request access” and they'll show up above.</p>
       </div>
       <div class="panel"><strong>People with access (${u.users.length})</strong>
         <table class="utable">${u.users.map((x) => `<tr>
@@ -1269,7 +1269,7 @@
       <div class="panel"><strong>Auto-publish</strong>
         <p class="hint">Publishes your unsaved changes automatically. Draft events stay hidden from patrons either way. This setting is for this browser.</p>
         <label style="max-width:300px">Publish unsaved changes every<select id="sAuto">
-          ${[0, 1, 2, 5, 10, 15, 30].map((m) => `<option value="${m}" ${autoMins() === m ? 'selected' : ''}>${m ? m + ' minute' + (m > 1 ? 's' : '') : 'Off — only when I click Publish'}</option>`).join('')}</select></label></div>
+          ${[0, 1, 2, 5, 10, 15, 30].map((m) => `<option value="${m}" ${autoMins() === m ? 'selected' : ''}>${m ? m + ' minute' + (m > 1 ? 's' : '') : 'Off: only when I click Publish'}</option>`).join('')}</select></label></div>
       <div class="panel"><strong>Backup</strong><p class="hint">Everything except the uploaded files lives in one small file. Download a copy now and then.</p>
         <div class="row"><button class="btn" id="dlJson">Download events.json</button>
         ${me.role === 'admin' ? `<label class="btn" style="flex-direction:row">Restore from file<input type="file" id="upJson" accept=".json,application/json" hidden></label>` : ''}</div></div>`;
@@ -1382,14 +1382,14 @@
   const BUILTIN_THEMES = [
     { id: 'b-classic', name: 'Classic black & white', style: {} },
     { id: 'b-curtain', name: 'Curtain Call (red & plum)', style: { font: 'playfair', colors: { bg: '#ffffff', title: '#7a1f2c', dept: '#a12b3b', text: '#2a1a24' }, qr: { dark: '#2a1a24', light: '#ffffff', eyeColor: '#a12b3b', dots: 'rounded', eyes: 'rounded' }, frame: { style: 'inset', color: '#a12b3b', width: 'medium' }, qrFrame: { style: 'box', color: '#7a1f2c', label: 'Scan me' } } },
-    { id: 'b-velvet', name: 'Velvet & Brass (dark — uses more ink)', style: { font: 'gloock', colors: { bg: '#1c1119', title: '#f2e7da', dept: '#d6a841', text: '#f2e7da' }, qr: { dark: '#1c1119', light: '#f7efe3', eyeColor: '#7a1f2c', dots: 'dots', eyes: 'rounded' }, frame: { style: 'double', color: '#d6a841', width: 'medium' }, qrFrame: { style: 'rounded', color: '#d6a841', label: 'Scan for the program' } } },
+    { id: 'b-velvet', name: 'Velvet & Brass (dark, uses more ink)', style: { font: 'gloock', colors: { bg: '#1c1119', title: '#f2e7da', dept: '#d6a841', text: '#f2e7da' }, qr: { dark: '#1c1119', light: '#f7efe3', eyeColor: '#7a1f2c', dots: 'dots', eyes: 'rounded' }, frame: { style: 'double', color: '#d6a841', width: 'medium' }, qrFrame: { style: 'rounded', color: '#d6a841', label: 'Scan for the program' } } },
     { id: 'b-marquee', name: 'Marquee lights', style: { font: 'oswald', colors: { bg: '#ffffff', title: '#111111', dept: '#b3122e', text: '#111111' }, qr: { dark: '#111111', light: '#ffffff', eyeColor: '#b3122e', dots: 'square', eyes: 'square' }, frame: { style: 'marquee', color: '#d6a841', width: 'thick' }, qrFrame: { style: 'banner', color: '#b3122e', label: 'Scan me' } } },
     { id: 'b-modern', name: 'Modern minimal', style: { font: 'sans', colors: { bg: '#ffffff', title: '#111111', dept: '#6b6b6b', text: '#333333' }, qr: { dark: '#111111', light: '#ffffff', eyeColor: '#111111', dots: 'dots', eyes: 'circle' }, frame: { style: 'none', color: '#111111', width: 'thin' }, qrFrame: { style: 'caption', color: '#111111', label: 'Scan for the program' } } },
   ];
   const BUILTIN_TEMPLATES = [
-    { id: 'bt-lobby', name: 'Lobby poster — Curtain Call', design: { layout: 'sign', align: 'center', valign: 'spread', qrSize: 'large', theme: 'b-curtain' } },
-    { id: 'bt-tent', name: 'Table tent — Classic', design: { layout: 'tent', align: 'center', valign: 'center', qrSize: 'large', theme: 'b-classic' } },
-    { id: 'bt-stickers', name: 'Sticker sheet — Modern', design: { layout: 'stickers', align: 'center', valign: 'center', qrSize: 'large', theme: 'b-modern', show: { icon: false, dept: false, title: true, sub: false, qr: true, call: false, tap: false, url: false } } },
+    { id: 'bt-lobby', name: 'Lobby poster: Curtain Call', design: { layout: 'sign', align: 'center', valign: 'spread', qrSize: 'large', theme: 'b-curtain' } },
+    { id: 'bt-tent', name: 'Table tent: Classic', design: { layout: 'tent', align: 'center', valign: 'center', qrSize: 'large', theme: 'b-classic' } },
+    { id: 'bt-stickers', name: 'Sticker sheet: Modern', design: { layout: 'stickers', align: 'center', valign: 'center', qrSize: 'large', theme: 'b-modern', show: { icon: false, dept: false, title: true, sub: false, qr: true, call: false, tap: false, url: false } } },
   ];
   const themesAll = () => [...BUILTIN_THEMES, ...(data.settings.signThemes || [])];
   const templatesAll = () => [...BUILTIN_TEMPLATES, ...(data.settings.signTemplates || [])];
@@ -1520,7 +1520,7 @@
       .icon img { width: ${sz(1.3, 0.8, 0.45)}in; height: ${sz(1.3, 0.8, 0.45)}in; object-fit: contain; display: block; }
       .dlogo img { height: ${sz(1.2, 0.7, 0.4)}in; max-width: ${sz(4, 2.4, 1.4)}in; object-fit: contain; display: block; }`;
     const sheets = Array.from({ length: forPrint ? dz.copies : 1 }, () => `<div class="sheet">${cells}</div>`).join('');
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(ctx.title)} — sign</title>${fontLink}<style>${css}</style></head><body>${sheets}${forPrint ? '<script>onload=()=>(document.fonts ? document.fonts.ready : Promise.resolve()).then(()=>setTimeout(()=>print(),300))<\/script>' : ''}</body></html>`;
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(ctx.title)} sign</title>${fontLink}<style>${css}</style></head><body>${sheets}${forPrint ? '<script>onload=()=>(document.fonts ? document.fonts.ready : Promise.resolve()).then(()=>setTimeout(()=>print(),300))<\/script>' : ''}</body></html>`;
   }
 
   function openQr(kind, obj, opts = {}) {
@@ -1533,14 +1533,14 @@
     const opts_ = (m, sel) => Object.entries(m).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(typeof v === 'string' ? v : v.name)}</option>`).join('');
     const colorIn = (k, label) => `<label>${label}<input type="color" data-k="${k}"></label>`;
     const nfc = 'NDEFReader' in window;
-    $('#qrTitle').textContent = 'Sign, QR & NFC — ' + name;
+    $('#qrTitle').textContent = 'Sign, QR & NFC: ' + name;
     $('#qrBody').innerHTML = `
       <div class="designer">
         <div class="dz-controls">
           <details class="dz-sec" open><summary>Template &amp; theme</summary>
             <div class="grid2">
-              <label>Template — the whole sign<select id="dTpl"></select></label>
-              <label>Theme — just the look<select id="dTheme"></select></label>
+              <label>Template (the whole sign)<select id="dTpl"></select></label>
+              <label>Theme (just the look)<select id="dTheme"></select></label>
             </div>
             <div class="row">
               <button class="btn sm" id="dTplSave">Save as template…</button><button class="btn sm danger" id="dTplDel" disabled>Delete template</button>
@@ -1551,11 +1551,11 @@
           <details class="dz-sec" open><summary>Layout</summary>
             <div class="grid2">
               <label>Paper<select id="dLayout">
-                <option value="sign">Sign — 1 per page</option>
-                <option value="half">Half-page signs — 2 per page</option>
-                <option value="tent">Table tents — 2 per page, fold in half</option>
-                <option value="cards">Cards — 4 per page</option>
-                <option value="stickers">Stickers — 12 per page</option></select></label>
+                <option value="sign">Sign, 1 per page</option>
+                <option value="half">Half-page signs, 2 per page</option>
+                <option value="tent">Table tents, 2 per page, fold in half</option>
+                <option value="cards">Cards, 4 per page</option>
+                <option value="stickers">Stickers, 12 per page</option></select></label>
               <label>Copies (pages)<input id="dCopies" type="number" min="1" max="50"></label>
               <label>Text alignment<select id="dAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
               <label>Position on the page<select id="dValign"><option value="top">Top</option><option value="center">Middle</option><option value="bottom">Bottom</option><option value="spread">Spread out</option></select></label>
@@ -1615,13 +1615,13 @@
           </div>
         </div>
       </div>
-      <fieldset style="margin-top:14px"><legend>NFC tags — write as many as you have signs</legend>
+      <fieldset style="margin-top:14px"><legend>NFC tags: write one for each sign</legend>
         ${nfc ? `<p class="hint">${opts.url ? 'Press Start, then touch this tag to the back of this phone. The link belongs to this one tag, so later you can change what it opens on the Tags tab without rewriting it.' : 'Press Start, then touch each blank tag (NTAG213/215/216) to the back of this phone, one after another. Every tag gets this same link.'}</p>
-          <label style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="nLock"> Lock each tag after writing (permanent — stops anyone from rewriting a public sign; the link never needs to change)</label>
+          <label style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="nLock"> Lock each tag after writing. This is permanent and stops anyone from rewriting a public sign. The link never needs to change.</label>
           <div class="row" style="margin-top:8px"><button class="btn primary" id="nWrite">Start writing tags</button><button class="btn" id="nStop" hidden>Stop</button></div>
           <p id="nMsg" class="hint" aria-live="polite"></p>`
-        : `<p class="hint">Writing tags works in Chrome on an Android phone — open this manager there. Or use the free <b>NFC Tools</b> app on any phone: Write → Add a record → URL → paste the link (to lock a tag, NFC Tools → Other → Lock tag). Every iPhone XS or newer reads the tags without an app.</p>`}
-        <p class="hint">Tips: tags don't read through metal — on metal signs use “on-metal” tags. Stick the tag behind the printed tap target. Test each sign with a phone before hanging it.</p>
+        : `<p class="hint">Writing tags works in Chrome on an Android phone, so open this manager there. Or use the free <b>NFC Tools</b> app on any phone: Write → Add a record → URL → paste the link (to lock a tag, NFC Tools → Other → Lock tag). Every iPhone XS or newer reads the tags without an app.</p>`}
+        <p class="hint">Tips: tags don't read through metal, so use “on-metal” tags on metal signs. Stick the tag behind the printed tap target. Test each sign with a phone before hanging it.</p>
       </fieldset>`;
 
     const getK = (k) => k.split('.').reduce((o, p) => (o == null ? o : o[p]), dz);
@@ -1635,13 +1635,13 @@
       const c = contrast(DPS.safeColor(dz.qr.dark, '#000000'), DPS.safeColor(dz.qr.light, '#ffffff'));
       const w = $('#dQrWarn');
       w.hidden = !(c.inverted || c.ratio < 4);
-      w.textContent = c.inverted ? '⚠ The code is lighter than its background. Many phones can’t scan light-on-dark codes — swap the two colors.'
-        : '⚠ The code and its background are too close in color for some phones to scan. Pick a darker code color or a lighter background.';
+      w.textContent = c.inverted ? 'The code is lighter than its background. Many phones can’t scan light-on-dark codes, so swap the two colors.'
+        : 'The code and its background are too close in color for some phones to scan. Pick a darker code color or a lighter background.';
     };
     const refreshLogo = async () => {
       const dl = deptRec() && DPS.safePath(deptRec().logo) ? await loadLogo(deptRec().logo).catch(() => '') : '';
       rtLogo = { ...(await logoFor(dz.qr, ctx().icon)), deptLogoData: dl };
-      if (!dl && $('#dParts [data-show="logo"]')) $('#dParts [data-show="logo"]').closest('.part').title = 'This department has no logo yet — add one in Venues & Departments.';
+      if (!dl && $('#dParts [data-show="logo"]')) $('#dParts [data-show="logo"]').closest('.part').title = 'This department has no logo yet. Add one in Venues & Departments.';
       preview();
     };
     const paintPickers = (tplSel = '', themeSel = '') => {
@@ -1658,7 +1658,7 @@
         <div class="part">
           <input type="checkbox" data-show="${k}" ${dz.show[k] ? 'checked' : ''} aria-label="Show ${esc(PARTS[k])}">
           <span class="pname">${esc(PARTS[k])}</span>
-          ${k === 'logo' ? `<span class="hint" style="margin:0">${deptRec() && deptRec().logo ? 'from the department' : 'add one in Venues &amp; Departments'}</span>` : k === 'qr' ? '<span class="hint" style="margin:0">—</span>' : k === 'icon' ? `<span class="hint" style="margin:0">${DPS.iconHtml(ctx().icon)} from the ${kind === 'tag' ? 'code’s type/department' : 'event'}</span>` : k === 'url' ? `<span class="hint" style="margin:0">${esc(url.replace(/^https:\/\//, ''))}</span>`
+          ${k === 'logo' ? `<span class="hint" style="margin:0">${deptRec() && deptRec().logo ? 'from the department' : 'add one in Venues &amp; Departments'}</span>` : k === 'qr' ? '<span class="hint" style="margin:0">always shown</span>' : k === 'icon' ? `<span class="hint" style="margin:0">${DPS.iconHtml(ctx().icon)} from the ${kind === 'tag' ? 'code’s type/department' : 'event'}</span>` : k === 'url' ? `<span class="hint" style="margin:0">${esc(url.replace(/^https:\/\//, ''))}</span>`
             : `<input data-text="${k}" value="${esc(dz.text[k] || '')}" placeholder="${esc(k === 'dept' ? c.dept : k === 'title' ? c.title : '')}">`}
           <button class="btn sm" data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
           <button class="btn sm" data-down="${i}" ${i === dz.order.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
@@ -1691,7 +1691,7 @@
       const f = ev.target.files[0];
       if (!f) return;
       if (f.size > 1024 * 1024) return toast('Keep the picture under 1 MB.', true);
-      try { toast('Uploading picture…'); dz.qr.logoPath = await uploadBlob('icons', f, f.name); dz.qr.logo = 'image'; restyle(); toast('Picture added — test-scan the printed code.'); }
+      try { toast('Uploading picture…'); dz.qr.logoPath = await uploadBlob('icons', f, f.name); dz.qr.logo = 'image'; restyle(); toast('Picture added. Test-scan the printed code.'); }
       catch (err) { toast(err.message, true); }
     };
     // Themes: only the look. Templates: the whole sign (the event's own title, department and subtitle stay).
@@ -1723,15 +1723,15 @@
       LOGO_KEYS.forEach((k) => delete style.qr[k]);
       const t = { id: 'th' + Date.now().toString(36), name, style };
       (data.settings.signThemes ||= []).push(t);
-      setDirty(true); paintPickers('', t.id); toast(`Theme “${name}” saved — publish to share it.`);
+      setDirty(true); paintPickers('', t.id); toast(`Theme “${name}” saved. Publish to share it.`);
     };
     $('#dTplSave').onclick = () => {
-      const name = ask('Name for this template (the whole sign — each event keeps its own title):', '');
+      const name = ask('Name for this template (the whole sign; each event keeps its own title):', '');
       if (!name) return;
       const d = clone({ layout: dz.layout, align: dz.align, valign: dz.valign, qrSize: dz.qrSize, order: dz.order, show: dz.show, text: { call: dz.text.call, tap: dz.text.tap }, ...Object.fromEntries(STYLE_KEYS.map((k) => [k, dz[k]])) });
       const t = { id: 'tp' + Date.now().toString(36), name, design: d };
       (data.settings.signTemplates ||= []).push(t);
-      setDirty(true); paintPickers(t.id, ''); toast(`Template “${name}” saved — publish to share it.`);
+      setDirty(true); paintPickers(t.id, ''); toast(`Template “${name}” saved. Publish to share it.`);
     };
     $('#dThemeDel').onclick = () => {
       const id = $('#dTheme').value, list = data.settings.signThemes || [], t = list.find((x) => x.id === id);
@@ -1750,7 +1750,7 @@
       w.document.write(signHtml(dz, ctx(), true)); w.document.close();
       if (opts.onWrite) opts.onWrite();
     };
-    $('#dSave').onclick = () => { obj.design = JSON.parse(JSON.stringify(dz)); setDirty(true); toast('Layout saved — click Publish changes to keep it.'); };
+    $('#dSave').onclick = () => { obj.design = JSON.parse(JSON.stringify(dz)); setDirty(true); toast('Layout saved. Click Publish changes to keep it.'); };
     $('#dReset').onclick = () => { Object.assign(dz, defaultDesign(kind, obj)); paintPickers(); restyle(); };
 
     $('#qCopy').onclick = () => navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast('Copy failed', true));
@@ -1805,11 +1805,11 @@
     $('#view').innerHTML = `
       <div class="toolbar"><p class="muted" style="margin:0;max-width:680px">Every physical sign and NFC tag you hang gets its own row and its own link. A tag opens the <b>reusable code</b> you pick here, so you can send it somewhere else later without rewriting or reprinting it. Mark each one checked when you walk the building.</p>
         <div class="row"><label style="flex-direction:row;align-items:center;gap:8px">Show<select id="tFilter">${opt(data.venues, tagFilter, 'All locations')}<option value="_none" ${tagFilter === '_none' ? 'selected' : ''}>No location set</option></select></label>
-        <button class="btn" id="tAddMany">＋ Add several</button><button class="btn primary" id="tAdd">＋ Add tag</button></div></div>
+        <button class="btn" id="tAddMany">Add several</button><button class="btn primary" id="tAdd">Add tag</button></div></div>
       ${shown.length ? `<p class="tg-sum"><span><b>${shown.length}</b> tag${shown.length > 1 ? 's' : ''}${venueLabel ? ' in ' + esc(venueLabel) : ''}</span>
         <span>${due ? `<b>${due}</b> not checked in the last 30 days` : 'All checked in the last 30 days'}</span>
         ${unset ? `<span><b>${unset}</b> not pointed at a code yet</span>` : ''}
-        ${due ? '<button class="btn sm" id="tCheckAll">✓ Mark all shown as checked today</button>' : ''}</p>` : ''}
+        ${due ? '<button class="btn sm" id="tCheckAll">Mark all shown as checked today</button>' : ''}</p>` : ''}
       ${groups.length ? groups.map(([title, items]) => `<h3 class="grp">${esc(title)}<span class="hint">${items.length} tag${items.length > 1 ? 's' : ''}</span></h3><div class="st-list">${items.map(([s, i]) => `
         <div class="tg ${checkDue(s) ? 'due' : ''}">
           <div class="tg-grid">
@@ -1817,13 +1817,13 @@
             <label>Location<select data-sv="${i}">${opt(data.venues, s.venueId, 'No location')}</select></label>
             <label>Spot<input data-ss="${i}" value="${esc(s.spot || '')}" placeholder="e.g. east wall by the box office"></label>
             <label>What it is<select data-sk="${i}">${Object.entries(TAG_KINDS).map(([k, v]) => `<option value="${k}" ${k === (s.kind || 'both') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-            <label>Opens<select data-sc="${i}">${opt(data.tags, codeName(s.codeId) ? s.codeId : '', '— no code: shows everything playing —')}</select></label>
+            <label>Opens<select data-sc="${i}">${opt(data.tags, codeName(s.codeId) ? s.codeId : '', 'No code (shows everything playing)')}</select></label>
           </div>
           <label class="posted notes"><span>Notes</span><input data-sn="${i}" value="${esc(s.notes || '')}" placeholder="e.g. on-metal tag, replaced March"></label>
           <div class="tg-foot">
             <p class="hint">${esc(signUrl(s))} · ${s.kind === 'qr' ? 'Printed' : 'Written'}: ${fmtDate(s.written)} · Checked: ${fmtDate(s.checked)} ${checkDue(s) ? '<span class="badge due">check due</span>' : ''}</p>
             <div class="row"><button class="btn sm primary" data-sw="${i}">${s.kind === 'nfc' ? 'Write NFC' : s.kind === 'qr' ? 'Print sign' : 'Print sign / write NFC'}</button>
-              <button class="btn sm" data-sok="${i}">✓ Checked today</button>
+              <button class="btn sm" data-sok="${i}">Checked today</button>
               <a class="btn sm" href="${esc(signUrl(s))}" target="_blank" rel="noopener">Open ↗</a>
               <button class="btn sm danger" data-sdel="${i}">Delete</button></div>
           </div>
@@ -1888,24 +1888,24 @@
     $('#nWrite').disabled = true; $('#nStop').hidden = false;
     const w = new NDEFReader();
     while (tagRun === run) {
-      m.textContent = run.n ? `✅ ${run.n} tag${run.n === 1 ? '' : 's'} written. Move that tag away, then touch the next one…` : 'Touch the first tag to the back of the phone…';
+      m.textContent = run.n ? `${run.n} tag${run.n === 1 ? '' : 's'} written. Move that tag away, then touch the next one.` : 'Touch the first tag to the back of the phone.';
       try {
         await w.write({ records: [{ recordType: 'url', data: url }] }, { signal: run.ctl.signal });
         if (lock) await w.makeReadOnly({ signal: run.ctl.signal });
         run.n++;
         if (onWrite) onWrite();
         if (navigator.vibrate) navigator.vibrate(120);
-        m.textContent = `✅ ${run.n} written${lock ? ' and locked' : ''}. Move it away…`;
+        m.textContent = `${run.n} written${lock ? ' and locked' : ''}. Move it away.`;
         await sleep(2500);
       } catch (e) {
         if (e.name === 'AbortError' || tagRun !== run) break;
-        m.textContent = '❌ ' + (e.name === 'NotAllowedError' ? 'NFC permission was blocked — allow NFC for this site in Chrome settings.' : e.message + ' — try that tag again.');
+        m.textContent = (e.name === 'NotAllowedError' ? 'NFC permission was blocked. Allow NFC for this site in Chrome settings.' : e.message + '. Try that tag again.');
         if (e.name === 'NotAllowedError' || e.name === 'NotSupportedError') break;
         await sleep(2000);
       }
     }
     if (tagRun === run) stopTags();
-    m.textContent = `Done — ${run.n} tag${run.n === 1 ? '' : 's'} written${lock && run.n ? ' and locked' : ''}.`;
+    m.textContent = `Done. ${run.n} tag${run.n === 1 ? '' : 's'} written${lock && run.n ? ' and locked' : ''}.`;
   }
 
   /* ---------------- boot ---------------- */
